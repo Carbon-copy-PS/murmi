@@ -98,6 +98,25 @@ Selecting Traditional Chinese converts captions and transcript displays to Taiwa
 
 Save retries are held in memory: a server crash during a database outage can still lose unsaved text. Script conversion does not repair misheard words.
 
+### Opinion groups in live results and reports
+
+Both views use the same versioned analysis of approved statements and votes.
+Groups appear early, from three voters and two statements, with at least one
+response per person. Limited or unstable evidence is labelled provisional rather
+than hidden. Each group shows actual support, neutral, disagreement and missing
+counts. The map also checks whether additional PCA dimensions change the groups.
+See [the opinion-analysis methodology](docs/pca-consistency.md) for settings,
+limitations, reproducible examples and snapshot behaviour.
+
+Group maps also show emerging AI-generated theme labels with links to supporting
+statement votes. They update in the background when evidence changes, and reports
+save the labels with the same vote snapshot. Without an API key or sufficient
+evidence, grouping remains available with a “Theme emerging” label.
+New reports also save the same individual dot positions as live results, without
+participant identifiers or individual ballots. Group colors connect map topics
+to their explanation cards in both views. The backend needs Node.js for the
+shared calculation.
+
 ### Selecting voting cards
 
 The transcript preserves the full discussion; voting cards select new arguments.
@@ -147,25 +166,6 @@ any later version (`AGPL-3.0-or-later`).
 Murmi is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full license text.
-
-
-### Opinion groups in live results and reports
-
-Both views use the same versioned analysis of approved statements and votes.
-Groups appear early, from three voters and two statements, with at least one
-response per person. Limited or unstable evidence is labelled provisional rather
-than hidden. Each group shows actual support, neutral, disagreement and missing
-counts. The map also checks whether additional PCA dimensions change the groups.
-See [the opinion-analysis methodology](docs/pca-consistency.md) for settings,
-limitations, reproducible examples and snapshot behaviour.
-
-Group maps also show emerging AI-generated theme labels with links to supporting
-statement votes. They update in the background when evidence changes, and reports
-save the labels with the same vote snapshot. Without an API key or sufficient
-evidence, grouping remains available with a “Theme emerging” label.
-New reports also save the same individual dot positions as live results, without
-participant identifiers or individual ballots. Group colors connect map topics
-to their explanation cards in both views.
 
 ## Report changes and local review
 
