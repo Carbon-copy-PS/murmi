@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Change the project license from MIT to GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`).
 - Select new voting arguments from short discussion windows with recent context, rather than treating each brief pause as a completed argument. Keep captions immediate and preserve conditions, source contributions and genuine differences in views.
 - Simplify Traditional Chinese transcript controls by removing the original-text checkbox; retain the unchanged original JSON download.
 
@@ -41,18 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Transcript text and original-data downloads, Traditional Chinese display with an original-text toggle, and documented transcription evaluation tools.
+- Transcript text and original-data downloads, Traditional Chinese display, and documented transcription evaluation tools.
 - A Chinese explanation of the September transcription changes and their limitations.
 
 - Open-source release files: license, community health docs, issue/PR templates, Dependabot, and CI.
-
-### Changed
-
-- Keep opinion groups, participant positions and vote evidence consistent between live results and the final report. Generate reports from one captured set of votes.
-- Show individual dots in new reports, with matching muted colors across map topics and explanation cards. Support up to seven groups and handle unexpected larger snapshots without dropping groups.
-- Explain emerging groups with optional AI topic summaries backed by votes. Keep supported themes visible during refresh and save report themes with their original evidence.
-- Keep early groups visible, distinguish missing answers from neutral, and show when the two-dimensional map leaves out important differences.
-- Change the project license from MIT to GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`).
 
 ### Fixed
 
