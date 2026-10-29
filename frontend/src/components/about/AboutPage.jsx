@@ -67,7 +67,7 @@ export default function AboutPage() {
         <div className="about-sheet">
           <section className="about-intro about-section">
             <p className="about-intro-lead">
-              Murmi grew out of a collaboration connecting <a href="https://www.vtaiwan.tw/" target="_blank" rel="noreferrer">vTaiwan</a> in Taiwan, <a href="https://www.atgora.org/unserverein" target="_blank" rel="noreferrer">Carbon Copy</a> in Switzerland, and the Computational Social Science Lab at ETH Zurich.
+              Murmi grew out of a collaboration connecting <a href="https://www.vtaiwan.tw/" target="_blank" rel="noreferrer">vTaiwan</a> in Taiwan, <a href="https://www.ccopy.org/index" target="_blank" rel="noreferrer">Carbon Copy</a> in Switzerland, and the <a href="https://coss.ethz.ch/" target="_blank" rel="noreferrer">Computational Social Science Lab</a> at ETH Zurich.
             </p>
             <p>
               It brings together experience from public deliberation, research into collective intelligence, and the practical work of turning an idea into something people can use together.
@@ -98,10 +98,13 @@ export default function AboutPage() {
                 Carbon Copy is an independent non-profit association based in Zurich. It creates spaces and tools for meaningful dialogue, mutual learning, and public participation. Carbon Copy helped shape and develop Murmi, working to make the experience straightforward for participants and genuinely useful for facilitators.
               </p>
               <p>
+                Visit <a href="https://www.ccopy.org/index" target="_blank" rel="noreferrer">Carbon Copy’s website</a> or follow <a href="https://www.linkedin.com/company/verein-carbon-copy/home/" target="_blank" rel="noreferrer">Carbon Copy on LinkedIn</a>.
+              </p>
+              <p>
                 Building the app also changed the method itself. Ideas were tried, questioned, simplified, and tested in real conversations. What worked was kept. What did not was reconsidered.
               </p>
               <p>
-                Murmi also benefited from the wider research community in Zurich. Professor Dirk Helbing contributed perspectives on digital democracy and collective intelligence, while Fynn Bachmann and Maurice Flechtner brought related ideas about deliberation, collective reasoning, and the thoughtful use of technology in democratic processes.
+                Murmi also benefited from the wider research community in Zurich. Professor Dirk Helbing contributed perspectives on digital democracy and collective intelligence, while Fynn Bachmann and Maurice Flechtner brought related ideas about deliberation, collective reasoning, and the thoughtful use of technology in democratic processes. During their retreat, the <a href="https://coss.ethz.ch/" target="_blank" rel="noreferrer">Computational Social Science Lab</a> created a song about Murmi: <a href="https://youtu.be/uKvfwu4Bw20" target="_blank" rel="noreferrer">Deliberation with Murmi</a>.
               </p>
               <p>
                 Murmi carries a connection between Taiwan and Europe. It draws on Taiwan’s experience with digital democracy and combines it with research, design, and civic work in Switzerland.
