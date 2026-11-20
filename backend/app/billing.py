@@ -32,6 +32,7 @@ from .stripe_gateway import (
     StripeGateway,
     as_id,
     invoice_subscription_id,
+    is_missing_error,
     schedule_next_price,
     subscription_lookup_key,
     subscription_period,
@@ -108,6 +109,9 @@ _last_synced: dict[str, datetime] = {}
 # (host_id, past_due_since iso, day) -> sent. In memory only: no column fits; a restart
 # inside a reminder's 24 h window can send that one reminder twice.
 _dunning_sent: set[tuple[str, str, int]] = set()
+# Duplicate subscriptions already cancelled, and unknown prices already reported (alert once).
+_duplicates_handled: set[str] = set()
+_unknown_prices_alerted: set[tuple[str, str]] = set()
 
 ActivationHook = Callable[[str], Awaitable[None]]
 _activation_hooks: list[ActivationHook] = []
@@ -118,6 +122,8 @@ def reset_state() -> None:
     _seen_events.clear()
     _last_synced.clear()
     _dunning_sent.clear()
+    _duplicates_handled.clear()
+    _unknown_prices_alerted.clear()
     applications.clear()
     _nonprofit_reminded.clear()
 
@@ -211,11 +217,17 @@ def _pass_state(p: EventPass) -> PassState:
                      seconds_used=p.seconds_used, refunded=p.refunded_at is not None)
 
 
-def _rank(ent) -> int:
-    plan = get_plan(ent.effective_plan_id)
+def _plan_rank(plan_id: Optional[str]) -> int:
+    plan = get_plan(plan_id)
     if plan is None or plan.id == "free":
         return 0
+    if plan.id == "partner":
+        return 10**9  # a manual Partner row always wins
     return plan.allowance_minutes or 0
+
+
+def _rank(ent) -> int:
+    return _plan_rank(ent.effective_plan_id)
 
 
 def _snapshot(host_id: str, now: datetime):
@@ -281,16 +293,20 @@ async def apply_stripe_state(
         return
 
     stripe_id = sub.get("id")
-    plan = plan_for_lookup(subscription_lookup_key(sub))
-    if not stripe_id or plan is None:
-        _log.warning("Subscription %s has no known Murmi price; ignored", stripe_id)
+    if not stripe_id:
         return
     status = sub.get("status") or "incomplete"
+    lookup = subscription_lookup_key(sub)
+    plan = plan_for_lookup(lookup)
+    if plan is None:
+        await _unknown_price(host_id, stripe_id, lookup, status, now)
+        return
     start, end = subscription_period(sub)
     cancel = bool(sub.get("cancel_at_period_end")) or sub.get("cancel_at") is not None
     # May need a (cached) price lookup at Stripe: done before reading the live row.
     pending_plan = await _call(_plan_for_price, schedule_next_price(sub, end))
     pending = pending_plan.id if pending_plan is not None and pending_plan.id != plan.id else None
+    loser: Optional[str] = None
 
     # --- read-decide-mutate: no await until the persist below ---
     live = accounts.subscriptions.get(host_id)
@@ -301,28 +317,45 @@ async def apply_stripe_state(
         if status == "active" and live.status == "past_due" and _lapsed(live, now):
             status = "past_due"  # lapsed or disputed: Free rules until an invoice is paid
         if live.plan_id != "partner":  # a manual Partner row keeps its plan (invoice-billed)
-            live.plan_id = plan.id
+            live.plan_id = _upgrade_guard(live.plan_id, plan.id, status, sub, clear_past_due)
         live.status = status
         live.cancel_at_period_end = cancel
         live.pending_plan_id = pending
         if status == "past_due" and live.past_due_since is None:
             live.past_due_since = now
         row = live
-    else:
-        if (
-            live is not None
-            and live.stripe_subscription_id
-            and live.status not in FINAL_STATUSES
-            and status in FINAL_STATUSES
-        ):
+    elif live is not None and live.stripe_subscription_id and live.status not in FINAL_STATUSES:
+        if status in FINAL_STATUSES:
             _log.info("Finished subscription %s does not replace live %s", stripe_id, live.stripe_subscription_id)
             return
+        # Two open subscriptions (e.g. two Checkout tabs). Keep the higher plan (on a tie
+        # the one already on the account, recorded first); cancel the other with a
+        # prorated credit. Counters are never reset here: usage carries over.
+        higher = _plan_rank(plan.id) > _plan_rank(live.plan_id)
+        if higher and status not in ("active", "trialing"):
+            _log.warning("Higher duplicate subscription %s is %s; waiting until it is paid", stripe_id, status)
+            return
+        if higher:
+            loser = live.stripe_subscription_id
+            live.plan_id = plan.id
+            live.status = status
+            live.stripe_subscription_id = stripe_id
+            live.cancel_at_period_end = cancel
+            live.pending_plan_id = pending
+            live.past_due_since = None
+            if start and end:
+                live.period_start, live.period_end = start, end
+            row = live
+        else:
+            loser = stripe_id
+            row = None
+    else:
         period_start = start or now
         period_end = end or now + timedelta(days=30)
         past_due_since = now if status == "past_due" else None
         if live is not None:
-            # A different (new) subscription on the existing live row: new period, so the
-            # counters reset through the ledger (the only place that zeroes them).
+            # The previous subscription is finished (or there was none): a new
+            # subscription opens a new period, and the counters reset through the ledger.
             live.plan_id = plan.id
             live.status = status
             live.stripe_subscription_id = stripe_id
@@ -338,9 +371,73 @@ async def apply_stripe_state(
                 stripe_subscription_id=stripe_id, cancel_at_period_end=cancel,
                 past_due_since=past_due_since, pending_plan_id=pending,
             )
-    await _persist_sub(row)
+    if row is not None:
+        await _persist_sub(row)
+    if loser:
+        kept = accounts.subscriptions[host_id].stripe_subscription_id if host_id in accounts.subscriptions else None
+        await _cancel_duplicate(host_id, loser, kept)
     if _is_activation(before, _snapshot(host_id, now)):
         await _after_activation(host_id)
+
+
+def _upgrade_guard(current: str, new: str, status: str, sub: dict, paid: bool) -> str:
+    """An upgrade counts only once it is paid: while the subscription is not active, or
+    Stripe holds a `pending_update` (pending_if_incomplete), the current plan stays.
+    `paid` is set by invoice.paid. Downgrades and same-plan updates apply as Stripe says."""
+    if _plan_rank(new) <= _plan_rank(current):
+        return new
+    if sub.get("pending_update"):
+        return current
+    if status in ("active", "trialing") or paid:
+        return new
+    return current
+
+
+async def _cancel_duplicate(host_id: str, loser: str, kept: Optional[str]) -> None:
+    if loser in _duplicates_handled:
+        return
+    gateway = get_gateway()
+    try:
+        if gateway is None:
+            raise RuntimeError("no Stripe gateway")
+        await _call(gateway.cancel_subscription, loser, prorate=True)
+    except Exception:
+        _log.exception("Could not cancel duplicate subscription %s for host %s", loser, host_id)
+        await _alert_ops(
+            "Murmi: duplicate subscription NOT cancelled",
+            f"Host {host_id} has two open subscriptions: kept {kept}, failed to cancel {loser}. "
+            "Cancel and refund it in the Stripe Dashboard.",
+        )
+        return
+    _duplicates_handled.add(loser)
+    await _alert_ops(
+        "Murmi: duplicate subscription cancelled",
+        f"Host {host_id} had two open subscriptions. Kept {kept}; cancelled {loser} with a "
+        "prorated credit (customer balance). Refund the credit in the Dashboard if the "
+        "customer asks for cash.",
+    )
+
+
+async def _unknown_price(host_id: str, stripe_id: str, lookup: Optional[str], status: str, now: datetime) -> None:
+    """A subscription on a price Murmi does not know: alert ops, but still apply status
+    transitions that take access away (final statuses, past due)."""
+    _log.error("Subscription %s (host %s) has unknown price lookup key %r", stripe_id, host_id, lookup)
+    key = (stripe_id, str(lookup))
+    if key not in _unknown_prices_alerted:
+        _unknown_prices_alerted.add(key)
+        await _alert_ops(
+            "Murmi: subscription on an unknown price",
+            f"Subscription {stripe_id} of host {host_id} uses price lookup key {lookup!r}, "
+            "which no Murmi plan maps to. The plan was left unchanged.",
+        )
+    live = accounts.subscriptions.get(host_id)
+    if live is None or live.stripe_subscription_id != stripe_id:
+        return
+    if status in FINAL_STATUSES or status in ("past_due", "unpaid"):
+        live.status = status
+        if status == "past_due" and live.past_due_since is None:
+            live.past_due_since = now
+        await _persist_sub(live)
 
 
 async def grant_event_pass(host_id: str, payment_intent_id: str, now: datetime) -> PassState:
@@ -365,7 +462,8 @@ async def grant_event_pass(host_id: str, payment_intent_id: str, now: datetime) 
     items.append(event_pass)
     if accounts._persist:
         try:
-            await accounts.db.save_event_pass(event_pass)
+            # Insert-only: a replay can never reset seconds_used or refunded_at.
+            await accounts.db.insert_event_pass(event_pass)
         except Exception:
             items[:] = [p for p in items if p is not event_pass]
             raise
@@ -470,7 +568,7 @@ async def handle_event(event: dict) -> None:
 
 
 def _is_missing(exc: Exception) -> bool:
-    return getattr(exc, "code", None) == "resource_missing" or isinstance(exc, KeyError)
+    return is_missing_error(exc)
 
 
 async def _invoice_paid(gateway: StripeGateway, invoice: dict, now: datetime) -> None:
@@ -510,6 +608,8 @@ async def _invoice_payment_failed(gateway: StripeGateway, invoice: dict, now: da
     live = accounts.subscriptions.get(host_id)
     if live is None or live.stripe_subscription_id != sub_id:
         return
+    if live.status != "past_due":
+        return  # e.g. a failed upgrade proration held as pending_update: plan unchanged
     if live.past_due_since is None:
         live.past_due_since = now
         await _persist_sub(live)
@@ -533,17 +633,27 @@ async def _charge_refunded(charge: dict, now: datetime) -> None:
 async def _dispute_created(gateway: StripeGateway, dispute: dict, now: datetime) -> None:
     charge_id = as_id(dispute.get("charge"))
     customer = None
+    pi = as_id(dispute.get("payment_intent"))
     if charge_id:
         try:
             charge = await _call(gateway.retrieve_charge, charge_id)
             customer = as_id(charge.get("customer"))
+            pi = pi or as_id(charge.get("payment_intent"))
         except Exception:
             _log.exception("Could not fetch disputed charge %s", charge_id)
+    event_pass = _find_pass(pi) if pi else None
+    if event_pass is not None:
+        # A disputed Event Pass: void its remaining time; the subscription is unrelated.
+        if event_pass.refunded_at is None:
+            event_pass.refunded_at = now
+            await accounts.save_event_pass(event_pass)
+        await _alert_ops(
+            "Murmi: Stripe dispute opened (Event Pass)",
+            f"Dispute {dispute.get('id')} on charge {charge_id} for Event Pass {event_pass.id} "
+            f"(host {event_pass.host_id}). The pass's remaining time is void.",
+        )
+        return
     host_id = _resolve_host(customer)
-    if host_id is None:
-        pi = as_id(dispute.get("payment_intent"))
-        event_pass = _find_pass(pi) if pi else None
-        host_id = event_pass.host_id if event_pass else None
     await _alert_ops(
         "Murmi: Stripe dispute opened",
         f"Dispute {dispute.get('id')} on charge {charge_id} (customer {customer}, host {host_id}).\n"
@@ -675,6 +785,16 @@ async def resync(host_id: str) -> None:
 
 
 # --- Checkout helpers ---------------------------------------------------------
+
+CHECKOUT_EXPIRY_SECONDS = 31 * 60  # Stripe's minimum is 30 min; 1 min of clock slack
+
+
+def checkout_expires_at(now: datetime) -> int:
+    """Deterministic per idempotency bucket (identical params on a double click), and
+    always at least 31 minutes from now (at most 41)."""
+    bucket = int(now.timestamp()) // CHECKOUT_BUCKET_SECONDS
+    return (bucket + 1) * CHECKOUT_BUCKET_SECONDS + CHECKOUT_EXPIRY_SECONDS
+
 
 def checkout_idempotency_key(host_id: str, plan_id: str, now: datetime) -> str:
     bucket = int(now.timestamp()) // CHECKOUT_BUCKET_SECONDS

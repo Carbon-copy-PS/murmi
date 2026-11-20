@@ -33,8 +33,10 @@ class StripeGateway(Protocol):
     def create_checkout(
         self, *, customer: str, mode: Literal["subscription", "payment"], price_id: str,
         host_id: str, success_url: str, cancel_url: str, coupon: Optional[str],
-        idempotency_key: str, automatic_tax: bool = False,
+        idempotency_key: str, automatic_tax: bool = False, expires_at: Optional[int] = None,
     ) -> tuple[str, str]: ...
+
+    def expire_open_checkouts(self, customer: str, keep: str) -> list[str]: ...
 
     def retrieve_checkout(self, cs_id: str) -> dict: ...
 
@@ -46,7 +48,7 @@ class StripeGateway(Protocol):
 
     def apply_coupon(self, sub_id: str, coupon: str) -> None: ...
 
-    def cancel_subscription(self, sub_id: str) -> None: ...
+    def cancel_subscription(self, sub_id: str, prorate: bool = False) -> None: ...
 
     def create_invoice_subscription(
         self, customer: str, price_id: str, days_until_due: int, metadata: dict
@@ -140,6 +142,11 @@ def schedule_next_price(sub: dict, period_end: Optional[datetime]) -> Optional[d
     return None
 
 
+def is_missing_error(exc: BaseException) -> bool:
+    """Only Stripe's own "no such object" error counts as missing."""
+    return isinstance(exc, stripe.InvalidRequestError) and getattr(exc, "code", None) == "resource_missing"
+
+
 # --- Live gateway -------------------------------------------------------------
 
 def _plain(obj: Any) -> dict:
@@ -184,7 +191,7 @@ class LiveStripeGateway:
     def create_checkout(
         self, *, customer: str, mode: Literal["subscription", "payment"], price_id: str,
         host_id: str, success_url: str, cancel_url: str, coupon: Optional[str],
-        idempotency_key: str, automatic_tax: bool = False,
+        idempotency_key: str, automatic_tax: bool = False, expires_at: Optional[int] = None,
     ) -> tuple[str, str]:
         plan = "event_pass" if mode == "payment" else None
         metadata = {"host_id": host_id}
@@ -200,6 +207,8 @@ class LiveStripeGateway:
             "integration_identifier": INTEGRATION_IDENTIFIER,
             # No payment_method_types: Dashboard settings decide (cards, wallets, Link, TWINT).
         }
+        if expires_at:
+            params["expires_at"] = int(expires_at)
         if coupon:
             params["discounts"] = [{"coupon": coupon}]
         else:
@@ -222,6 +231,23 @@ class LiveStripeGateway:
                 params=params, options={"idempotency_key": f"{idempotency_key}-{digest}"}
             )
         return session.id, session.url
+
+    def expire_open_checkouts(self, customer: str, keep: str) -> list[str]:
+        """Expire the customer's other open subscription-mode Checkout Sessions, so two
+        tabs can never both create a subscription."""
+        expired = []
+        sessions = self.client.v1.checkout.sessions.list(
+            params={"customer": customer, "status": "open", "limit": 100}
+        )
+        for cs in sessions.data:
+            if cs.id == keep or cs.mode != "subscription":
+                continue
+            try:
+                self.client.v1.checkout.sessions.expire(cs.id)
+                expired.append(cs.id)
+            except stripe.InvalidRequestError as exc:  # completed meanwhile: the webhook handles it
+                _log.warning("Could not expire checkout session %s: %s", cs.id, exc.code)
+        return expired
 
     def retrieve_checkout(self, cs_id: str) -> dict:
         return _plain(self.client.v1.checkout.sessions.retrieve(cs_id))
@@ -251,7 +277,11 @@ class LiveStripeGateway:
         return self.client.v1.billing_portal.sessions.create(params=params).url
 
     def apply_coupon(self, sub_id: str, coupon: str) -> None:
-        self.client.v1.subscriptions.update(sub_id, params={"discounts": [{"coupon": coupon}]})
+        # Every server-side subscription update uses pending_if_incomplete: if it ever
+        # needs a payment that fails, Stripe keeps the old state instead of applying it.
+        self.client.v1.subscriptions.update(sub_id, params={
+            "discounts": [{"coupon": coupon}], "payment_behavior": "pending_if_incomplete",
+        })
 
     def create_invoice_subscription(
         self, customer: str, price_id: str, days_until_due: int, metadata: dict
@@ -270,9 +300,14 @@ class LiveStripeGateway:
     def pay_invoice_out_of_band(self, invoice_id: str) -> dict:
         return _plain(self.client.v1.invoices.pay(invoice_id, params={"paid_out_of_band": True}))
 
-    def cancel_subscription(self, sub_id: str) -> None:
+    def cancel_subscription(self, sub_id: str, prorate: bool = False) -> None:
+        """Cancel now. With `prorate`, Stripe issues a final invoice crediting the unused
+        time (`prorate` + `invoice_now`); the credit goes to the customer's balance and
+        is applied to their next invoice. Stripe has no cash refund on cancel, so ops
+        are alerted and can refund the credit by hand."""
+        params = {"prorate": True, "invoice_now": True} if prorate else None
         try:
-            self.client.v1.subscriptions.cancel(sub_id)
+            self.client.v1.subscriptions.cancel(sub_id, params=params)
         except stripe.InvalidRequestError as exc:
             if getattr(exc, "code", None) == "resource_missing":
                 _log.warning("Subscription %s not found at Stripe while cancelling", sub_id)

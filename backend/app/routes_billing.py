@@ -413,7 +413,15 @@ async def billing_checkout(body: CheckoutRequest, request: Request):
             coupon=billing.nonprofit_coupon_for(host, plan.id, now),
             idempotency_key=billing.checkout_idempotency_key(host.id, plan.id, now),
             automatic_tax=billing.prices_include_vat(),
+            expires_at=billing.checkout_expires_at(now),
         )
+        if subscription_mode:
+            # Only one subscription checkout may be open: expire earlier tabs/plans.
+            # Done after the (idempotent) create so a double click keeps its own session.
+            try:
+                await billing._call(gateway.expire_open_checkouts, customer, cs_id)
+            except Exception as exc:
+                _log.error("Could not expire older checkout sessions for %s: %s", host.id, exc)
     except HTTPException:
         raise
     except Exception as exc:

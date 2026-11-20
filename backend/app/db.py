@@ -1346,6 +1346,22 @@ class Database:
                 for r in rows
             ]
 
+    async def insert_event_pass(self, event_pass) -> bool:
+        """Create a pass row, never overwrite one (unique id and payment intent)."""
+        if not self.enabled or event_pass is None:
+            return True
+        values = {name: getattr(event_pass, name) for name in self._PASS_FIELDS}
+        async with self._sessionmaker() as db:
+            result = await db.execute(
+                pg_insert(EventPassRow)
+                .values(id=event_pass.id, **values)
+                .on_conflict_do_nothing()
+                .returning(EventPassRow.id)
+            )
+            inserted = result.scalar_one_or_none() is not None
+            await db.commit()
+            return inserted
+
     async def save_event_pass(self, event_pass):
         if not self.enabled or event_pass is None:
             return
