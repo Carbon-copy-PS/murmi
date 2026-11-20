@@ -395,6 +395,17 @@ class Ledger:
                 "source": "unmetered",
             })
 
+    def pending_billed_seconds(self, session_id: str) -> float:
+        """Billed audio seconds for a session not yet written to usage_events."""
+        total = 0.0
+        for event in self._events.values():
+            if event.session_id == session_id:
+                total += event.seconds_billed
+        for row in self._unsent:
+            if row.get("session_id") == session_id and row.get("seconds_billed"):
+                total += row["seconds_billed"]
+        return total
+
     # --- persistence -------------------------------------------------------------
 
     def _drain_rows(self, now: datetime) -> list[dict]:

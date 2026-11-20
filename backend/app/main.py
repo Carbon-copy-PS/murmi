@@ -510,6 +510,10 @@ class CreateSessionRequest(BaseModel):
     topic: Optional[str] = None
     voteType: Optional[str] = None
     language: Optional[str] = None
+    usePassId: Optional[str] = None
+    analysisQuality: Optional[str] = None
+    templateId: Optional[str] = None
+    expectedMinutes: Optional[int] = None
 
 
 @app.get("/api/plans")
@@ -530,20 +534,63 @@ async def create_session(request: Request, req: CreateSessionRequest = CreateSes
     topic = req.topic.strip() if req.topic else None
     vote_type = req.voteType if req.voteType in ("binary", "likert") else "likert"
     language = normalize_language(req.language)
+    quality = req.analysisQuality if req.analysisQuality in ("standard", "enhanced") else "standard"
+    template_id = (req.templateId or "").strip()[:64] or None
+    source = "plan"
+    now = datetime.now(timezone.utc)
+    if billing_enabled() and req.usePassId:
+        # Only a valid pass of this account can fund a session.
+        state = accounts.state(host_id, now)
+        chosen = next((p for p in state.passes if p.id == req.usePassId), None) if state else None
+        if chosen is None or chosen.refunded or chosen.expires_at <= now \
+                or chosen.seconds_total - chosen.seconds_used <= 0:
+            raise HTTPException(status_code=400, detail={"code": "invalid_pass"})
+        source = f"pass:{chosen.id}"
     session_id = sessions.create(
         topic=topic,
         vote_type=vote_type,
         language=language,
         owner_host_id=host_id,
+        entitlement_source=source,
+        template_id=template_id,
     )
-    await persist_session(sessions.get(session_id))
+    session = sessions.get(session_id)
+    ent = session_entitlements(session, now)
+    if quality == "enhanced" and not (
+        ent.features.enhanced_analysis and _enhanced_analysis_enabled()
+    ):
+        quality = "standard"
+    session.analysis_quality = quality
+    remaining_minutes = None
+    short_warning = False
+    ai_available = True
+    if billing_enabled():
+        if source.startswith("pass:"):
+            left = ent.pass_seconds_left
+        else:
+            left = ent.subscription_seconds_left + ent.trial_seconds_left
+        remaining_minutes = int(left // 60)
+        threshold = 15.0
+        if req.expectedMinutes is not None and req.expectedMinutes > 0:
+            threshold = float(req.expectedMinutes)
+        short_warning = left / 60 < threshold
+        ai_available = left > 0 and ent.block_reason not in _HARD_AI_BLOCKS
+    await persist_session(session)
     return {
         "sessionId": session_id,
         "topic": topic,
         "voteType": vote_type,
         "language": language,
-        "publicId": sessions.get(session_id).public_id,
+        "publicId": session.public_id,
+        "remainingMinutes": remaining_minutes,
+        "shortTimeWarning": short_warning,
+        "aiAvailable": ai_available,
+        "analysisQualityApplied": quality,
     }
+
+
+def _enhanced_analysis_enabled() -> bool:
+    return os.environ.get("ENHANCED_ANALYSIS_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 MOCK_TRANSCRIPT = [
@@ -1273,6 +1320,13 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
         already_host = bool(client_id and client_id in session.host_client_ids)
         if wants_host and not already_host and cookie_host != session.owner_host_id:
             wants_host = False
+
+    if (
+        session and session.owner_host_id and wants_host and client_id
+        and cookie_host == session.owner_host_id
+    ):
+        # Host rights follow the account: the owner is host from any signed-in browser.
+        session.host_client_ids.add(client_id)
 
     existed = sessions.exists(session_id)
     participant_id = await sessions.join(

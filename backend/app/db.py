@@ -16,6 +16,7 @@ from sqlalchemy import (
     ForeignKey,
     UniqueConstraint,
     select,
+    func,
     delete,
     update,
     text,
@@ -691,6 +692,7 @@ class Database:
             "entitlement_source": getattr(session, "entitlement_source", None) or "plan",
             "analysis_quality": getattr(session, "analysis_quality", None) or "standard",
             "ai_paused": bool(getattr(session, "ai_paused", False)),
+            "template_id": getattr(session, "template_id", None),
         }
 
     async def _ensure_session(self, db, session):
@@ -1231,6 +1233,7 @@ class Database:
             "entitlement_source": getattr(row, "entitlement_source", None) or "plan",
             "analysis_quality": getattr(row, "analysis_quality", None) or "standard",
             "ai_paused": bool(getattr(row, "ai_paused", False)),
+            "template_id": getattr(row, "template_id", None),
             "transcript": [t.payload for t in transcript],
             "statements": statement_payloads,
             "members": {
@@ -1395,6 +1398,58 @@ class Database:
                 .on_conflict_do_nothing(index_elements=["id"])
             )
             await db.commit()
+
+    async def list_sessions_for_owner(self, host_id: str, limit: int = 200) -> list[dict]:
+        """History rows for an account: newest first, with counts and billed seconds."""
+        if not self.enabled or not host_id:
+            return []
+        statements = (
+            select(func.count()).select_from(StatementRow)
+            .where(StatementRow.session_id == SessionRow.id).scalar_subquery()
+        )
+        participants = (
+            select(func.count()).select_from(ParticipantRow)
+            .where(ParticipantRow.session_id == SessionRow.id).scalar_subquery()
+        )
+        billed = (
+            select(func.coalesce(func.sum(UsageEventRow.seconds_billed), 0.0))
+            .where(UsageEventRow.session_id == SessionRow.id).scalar_subquery()
+        )
+        query = (
+            select(
+                SessionRow.id, SessionRow.topic, SessionRow.created_at, SessionRow.expires_at,
+                SessionRow.archived_at, statements, participants, billed,
+            )
+            .where(SessionRow.owner_host_id == host_id)
+            .order_by(SessionRow.created_at.desc())
+            .limit(int(limit))
+        )
+        async with self._sessionmaker() as db:
+            rows = (await db.execute(query)).all()
+        return [
+            {
+                "id": row[0],
+                "topic": row[1],
+                "created_at": row[2].timestamp() if row[2] else None,
+                "expires_at": row[3].timestamp() if row[3] else None,
+                "archived": row[4] is not None,
+                "statement_count": int(row[5] or 0),
+                "participant_count": int(row[6] or 0),
+                "billed_seconds": float(row[7] or 0.0),
+            }
+            for row in rows
+        ]
+
+    async def billed_seconds_for_sessions(self, session_ids: list[str]) -> dict[str, float]:
+        if not self.enabled or not session_ids:
+            return {}
+        async with self._sessionmaker() as db:
+            rows = (await db.execute(
+                select(UsageEventRow.session_id, func.coalesce(func.sum(UsageEventRow.seconds_billed), 0.0))
+                .where(UsageEventRow.session_id.in_(session_ids))
+                .group_by(UsageEventRow.session_id)
+            )).all()
+        return {row[0]: float(row[1] or 0.0) for row in rows}
 
     async def update_recommendations_used(self, session_id: str, used: int):
         if not self.enabled:

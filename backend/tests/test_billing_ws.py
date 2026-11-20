@@ -7,14 +7,14 @@ import asyncio
 import base64
 import json
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from fastapi.testclient import TestClient
 
 from backend.app import mailer
 from backend.app import main as main_mod
-from backend.app.accounts import Subscription, accounts
+from backend.app.accounts import EventPass, Subscription, accounts
 from backend.app.entitlements import FREE_TRIAL_SECONDS, set_account_state_provider
 from backend.app.main import app, sessions
 from backend.app.metering import ledger
@@ -251,6 +251,190 @@ class BillingWebsocketTests(unittest.TestCase):
         messages = _recv_until(owner, _type("common_ground_error"))
         self.assertEqual(messages[-1]["code"], "cgNeedsVotes")
         self.assertNotIn("plan_limit", [m.get("type") for m in messages])
+
+
+class SessionOwnershipTests(unittest.TestCase):
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {
+            "BILLING_MODE": "on",
+            "TURNSTILE_SECRET_KEY": "",
+            "ENHANCED_ANALYSIS_ENABLED": "true",
+            "OPS_ALERT_EMAIL": "",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        sender = mock.patch.object(mailer, "send_mail", mock.AsyncMock())
+        sender.start()
+        self.addCleanup(sender.stop)
+        accounts.reset()
+        self.addCleanup(accounts.reset)
+        set_account_state_provider(accounts.state)
+        ledger.reset()
+        self.addCleanup(ledger.reset)
+        sessions.sessions.clear()
+        self.addCleanup(sessions.sessions.clear)
+        self.client = TestClient(app)
+
+    def _signup(self, client, email, plan_id=None, used_seconds=0, trial_used=True):
+        response = client.post(
+            "/api/auth/signup",
+            json={"email": email, "password": "password123", "turnstileToken": "t"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        host_id = response.json()["hostId"]
+        token = asyncio.run(accounts.issue_token(host_id, "verify"))
+        asyncio.run(accounts.verify_email(token))
+        if trial_used:
+            accounts.hosts[host_id].trial_seconds_used = FREE_TRIAL_SECONDS
+        if plan_id:
+            now = accounts.clock()
+            asyncio.run(accounts.save_subscription(Subscription(
+                host_id=host_id, plan_id=plan_id, status="active",
+                period_start=now - timedelta(days=1), period_end=now + timedelta(days=29),
+                stripe_subscription_id=f"sub_{host_id}", seconds_used=used_seconds,
+            )))
+        return host_id
+
+    def _add_pass(self, host_id, pass_id="pass1", seconds_total=180 * 60, seconds_used=0):
+        now = accounts.clock()
+        asyncio.run(accounts.save_event_pass(EventPass(
+            id=pass_id, host_id=host_id, stripe_payment_intent_id=f"pi_{pass_id}",
+            purchased_at=now, expires_at=now + timedelta(days=30),
+            seconds_total=seconds_total, seconds_used=seconds_used,
+        )))
+
+    def _join(self, client, session_id, client_id, wants_host):
+        ws = client.websocket_connect(f"/ws/{session_id}")
+        ws.__enter__()
+        self.addCleanup(lambda: ws.__exit__(None, None, None))
+        ws.send_json({"type": "join", "name": client_id, "wantsHost": wants_host, "clientId": client_id})
+        return _recv_until(ws, _type("joined"))[-1]
+
+    def test_owner_is_host_from_second_browser(self):
+        self._signup(self.client, "owner@example.com", plan_id="community")
+        session_id = self.client.post("/api/sessions", json={"topic": "T"}).json()["sessionId"]
+        first = self._join(self.client, session_id, "laptop", True)
+        self.assertTrue(first["isHost"])
+        second_browser = TestClient(app)
+        login = second_browser.post(
+            "/api/auth/login", json={"email": "owner@example.com", "password": "password123"}
+        )
+        self.assertEqual(login.status_code, 200)
+        second = self._join(second_browser, session_id, "phone", True)
+        self.assertTrue(second["isHost"])
+        self.assertIn(second["participantId"], second["hostIds"])
+
+    def test_code_holder_without_account_is_not_host_when_billing_on(self):
+        self._signup(self.client, "owner@example.com", plan_id="community")
+        session_id = self.client.post("/api/sessions", json={"topic": "T"}).json()["sessionId"]
+        holder = self._join(TestClient(app), session_id, "stranger", True)
+        self.assertFalse(holder["isHost"])
+        owner = self._join(self.client, session_id, "laptop", True)
+        self.assertTrue(owner["isHost"])
+        again = self._join(TestClient(app), session_id, "stranger2", True)
+        self.assertFalse(again["isHost"])
+        self.assertNotIn(again["participantId"], again["hostIds"])
+
+    def test_pass_session_source_and_foreign_pass_rejected(self):
+        owner_id = self._signup(self.client, "owner@example.com")
+        self._add_pass(owner_id, "pass1")
+        other = TestClient(app)
+        other_id = self._signup(other, "other@example.com")
+        self._add_pass(other_id, "pass-other")
+        ok = self.client.post("/api/sessions", json={"topic": "T", "usePassId": "pass1"})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertEqual(sessions.get(ok.json()["sessionId"]).entitlement_source, "pass:pass1")
+        self.assertEqual(ok.json()["remainingMinutes"], 180)
+        self.assertTrue(ok.json()["aiAvailable"])
+        count = len(sessions.sessions)
+        foreign = self.client.post("/api/sessions", json={"topic": "T", "usePassId": "pass-other"})
+        self.assertEqual(foreign.status_code, 400)
+        self.assertEqual(foreign.json()["detail"]["code"], "invalid_pass")
+        self.assertEqual(len(sessions.sessions), count)
+        self._add_pass(owner_id, "spent", seconds_used=180 * 60)
+        spent = self.client.post("/api/sessions", json={"topic": "T", "usePassId": "spent"})
+        self.assertEqual(spent.status_code, 400)
+
+    def test_enhanced_coerced_on_community(self):
+        self._signup(self.client, "owner@example.com", plan_id="community")
+        response = self.client.post("/api/sessions", json={"analysisQuality": "enhanced"})
+        self.assertEqual(response.json()["analysisQualityApplied"], "standard")
+        self.assertEqual(sessions.get(response.json()["sessionId"]).analysis_quality, "standard")
+        pro = TestClient(app)
+        self._signup(pro, "pro@example.com", plan_id="pro")
+        applied = pro.post("/api/sessions", json={"analysisQuality": "enhanced"})
+        self.assertEqual(applied.json()["analysisQualityApplied"], "enhanced")
+        self.assertEqual(sessions.get(applied.json()["sessionId"]).analysis_quality, "enhanced")
+        with mock.patch.dict(os.environ, {"ENHANCED_ANALYSIS_ENABLED": "false"}):
+            off = pro.post("/api/sessions", json={"analysisQuality": "enhanced"})
+        self.assertEqual(off.json()["analysisQualityApplied"], "standard")
+
+    def test_create_returns_short_time_warning(self):
+        self._signup(self.client, "owner@example.com", plan_id="community", used_seconds=COMMUNITY_SECONDS - 10 * 60)
+        short = self.client.post("/api/sessions", json={}).json()
+        self.assertEqual(short["remainingMinutes"], 10)
+        self.assertTrue(short["shortTimeWarning"])
+        rich = TestClient(app)
+        self._signup(rich, "rich@example.com", plan_id="community", used_seconds=COMMUNITY_SECONDS - 100 * 60)
+        self.assertFalse(rich.post("/api/sessions", json={}).json()["shortTimeWarning"])
+        self.assertTrue(rich.post("/api/sessions", json={"expectedMinutes": 120}).json()["shortTimeWarning"])
+        self.assertFalse(rich.post("/api/sessions", json={"expectedMinutes": 60}).json()["shortTimeWarning"])
+        free = TestClient(app)
+        self._signup(free, "free@example.com")
+        none = free.post("/api/sessions", json={}).json()
+        self.assertFalse(none["aiAvailable"])
+        self.assertEqual(none["remainingMinutes"], 0)
+        self.assertTrue(none["shortTimeWarning"])
+
+    def test_billing_off_create_keys(self):
+        with mock.patch.dict(os.environ, {"BILLING_MODE": "off"}):
+            body = TestClient(app).post(
+                "/api/sessions", json={"analysisQuality": "enhanced", "usePassId": "x"}
+            ).json()
+        self.assertIsNone(body["remainingMinutes"])
+        self.assertFalse(body["shortTimeWarning"])
+        self.assertTrue(body["aiAvailable"])
+        self.assertEqual(body["analysisQualityApplied"], "enhanced")
+
+    def test_session_history_lists_only_own_sessions(self):
+        self.assertEqual(self.client.get("/api/account/sessions").status_code, 401)
+        owner_id = self._signup(self.client, "owner@example.com", plan_id="community")
+        other = TestClient(app)
+        self._signup(other, "other@example.com", plan_id="community")
+        first = self.client.post("/api/sessions", json={"topic": "First"}).json()["sessionId"]
+        sessions.get(first).created_at -= 100
+        second = self.client.post("/api/sessions", json={"topic": "Second"}).json()["sessionId"]
+        other.post("/api/sessions", json={"topic": "Theirs"})
+        sessions.add_custom_statement(second, "A statement")
+        listing = self.client.get("/api/account/sessions")
+        self.assertEqual(listing.status_code, 200)
+        items = listing.json()["sessions"]
+        self.assertEqual([i["id"] for i in items], [second, first])
+        self.assertEqual(
+            set(items[0]),
+            {"id", "topic", "createdAt", "expiresAt", "archived", "billedMinutes",
+             "statementCount", "participantCount"},
+        )
+        self.assertEqual(items[0]["statementCount"], 1)
+        self.assertEqual(items[0]["billedMinutes"], 0)
+        self.assertFalse(items[0]["archived"])
+        self.assertEqual(owner_id, sessions.get(first).owner_host_id)
+
+    def test_history_includes_db_only_sessions_and_billed_minutes(self):
+        owner_id = self._signup(self.client, "owner@example.com", plan_id="community")
+        gone = {
+            "id": "OLD123", "topic": "Old", "created_at": 1.0, "expires_at": None,
+            "archived": True, "statement_count": 3, "participant_count": 4, "billed_seconds": 600.0,
+        }
+        with mock.patch.object(main_mod.db, "enabled", True), \
+                mock.patch.object(main_mod.db, "list_sessions_for_owner", mock.AsyncMock(return_value=[gone])) as q:
+            items = self.client.get("/api/account/sessions").json()["sessions"]
+        q.assert_awaited_once()
+        self.assertEqual(q.await_args.args[0], owner_id)
+        self.assertEqual(items[0]["id"], "OLD123")
+        self.assertEqual(items[0]["billedMinutes"], 10)
+        self.assertTrue(items[0]["archived"])
+        self.assertEqual(items[0]["participantCount"], 4)
 
 
 if __name__ == "__main__":

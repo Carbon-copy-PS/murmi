@@ -156,3 +156,57 @@ async def delete_account(request: Request, response: Response):
         raise account_http_error(exc) from exc
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"deleted": True}
+
+
+HISTORY_LIMIT = 200
+_NEVER_EXPIRES_EPOCH = 4_000_000_000  # db rows keep a far-future expiry for "no expiry"
+
+
+def _history_expiry(value) -> float | None:
+    if value is None or value >= _NEVER_EXPIRES_EPOCH:
+        return None
+    return value
+
+
+@router.get("/api/account/sessions")
+async def account_sessions(request: Request):
+    """The signed-in organiser's sessions (history), newest first. Timestamps are epoch seconds."""
+    host_id = _require_host(request)
+    from . import main  # late import: main imports this module
+
+    from .metering import ledger
+
+    items: dict[str, dict] = {}
+    if main.db.enabled:
+        for row in await main.db.list_sessions_for_owner(host_id, HISTORY_LIMIT):
+            items[row["id"]] = {
+                "id": row["id"],
+                "topic": row.get("topic"),
+                "createdAt": row.get("created_at"),
+                "expiresAt": _history_expiry(row.get("expires_at")),
+                "archived": bool(row.get("archived")),
+                "billedSeconds": float(row.get("billed_seconds") or 0.0),
+                "statementCount": int(row.get("statement_count") or 0),
+                "participantCount": int(row.get("participant_count") or 0),
+            }
+    for session in list(main.sessions.sessions.values()):
+        if session.owner_host_id != host_id:
+            continue
+        previous = items.get(session.id, {})
+        items[session.id] = {
+            "id": session.id,
+            "topic": session.topic,
+            "createdAt": session.created_at,
+            "expiresAt": _history_expiry(session.expires_at),
+            "archived": bool(previous.get("archived", False)),
+            "billedSeconds": previous.get("billedSeconds", 0.0),
+            "statementCount": len(session.statements),
+            "participantCount": max(len(session.participant_names), len(session.participants)),
+        }
+    ordered = sorted(items.values(), key=lambda item: item["createdAt"] or 0, reverse=True)
+    result = []
+    for item in ordered[:HISTORY_LIMIT]:
+        seconds = item.pop("billedSeconds") + ledger.pending_billed_seconds(item["id"])
+        item["billedMinutes"] = round(seconds / 60, 1)
+        result.append(item)
+    return {"sessions": result}

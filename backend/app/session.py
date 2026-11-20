@@ -102,6 +102,7 @@ class Session:
     recommendations_used: int = 0
     entitlement_source: str = "plan"  # "plan" or "pass:<id>"
     analysis_quality: str = "standard"  # "standard" | "enhanced"
+    template_id: Optional[str] = None
     ai_paused: bool = False  # AI processing paused after the grace buffer ran out
 
 
@@ -182,11 +183,17 @@ class SessionManager:
         vote_type: str = "likert",
         language: str | None = None,
         owner_host_id: str | None = None,
+        entitlement_source: str = "plan",
+        analysis_quality: str = "standard",
+        template_id: str | None = None,
     ) -> str:
         session_id = uuid.uuid4().hex[:6].upper()
         session = self._new_session(session_id, topic, vote_type, language)
         session.public_id = self._gen_public_id()
         session.owner_host_id = owner_host_id
+        session.entitlement_source = entitlement_source
+        session.analysis_quality = analysis_quality
+        session.template_id = template_id
         self.sessions[session_id] = session
         return session_id
 
@@ -248,6 +255,7 @@ class SessionManager:
         session.recommendations_used = int(data.get("recommendations_used") or 0)
         session.entitlement_source = data.get("entitlement_source") or "plan"
         session.analysis_quality = data.get("analysis_quality") or "standard"
+        session.template_id = data.get("template_id") or None
         session.ai_paused = bool(data.get("ai_paused") or False)
         for client_id, member in data.get("members", {}).items():
             pid = member.get("participant_id")
