@@ -752,6 +752,64 @@ class GatewayHelperTests(unittest.TestCase):
         self.assertIsNone(invoice_subscription_id({"parent": None}))
 
 
+class LiveGatewayTests(unittest.TestCase):
+    """LiveStripeGateway against a mocked StripeClient returning real SDK objects."""
+
+    def test_portal_configuration_found_by_metadata_on_sdk_objects(self):
+        from types import SimpleNamespace
+
+        from backend.app.stripe_gateway import LiveStripeGateway
+
+        client = mock.MagicMock()
+        configs = [
+            stripe.StripeObject.construct_from({"id": "bpc_other", "metadata": {}}, "k"),
+            stripe.StripeObject.construct_from({"id": "bpc_murmi", "metadata": {"murmi_portal": "v1"}}, "k"),
+        ]
+        client.v1.billing_portal.configurations.list.return_value = SimpleNamespace(data=configs)
+        client.v1.billing_portal.sessions.create.return_value = SimpleNamespace(url="https://portal")
+        gw = LiveStripeGateway("sk_test_x", client=client)
+        self.assertEqual(gw.create_portal("cus_1", "https://murmi.test/dashboard"), "https://portal")
+        params = client.v1.billing_portal.sessions.create.call_args.kwargs["params"]
+        self.assertEqual(params["configuration"], "bpc_murmi")
+
+    def test_checkout_params_and_construct_event(self):
+        from types import SimpleNamespace
+
+        from backend.app.stripe_gateway import LiveStripeGateway
+
+        client = mock.MagicMock()
+        client.v1.checkout.sessions.create.return_value = SimpleNamespace(id="cs_1", url="https://co")
+        gw = LiveStripeGateway("sk_test_x", client=client)
+        gw.create_checkout(customer="cus_1", mode="subscription", price_id="price_1", host_id="h1",
+                           success_url="s", cancel_url="c", coupon="murmi_nonprofit_50",
+                           idempotency_key="k1")
+        call = client.v1.checkout.sessions.create.call_args.kwargs
+        params = call["params"]
+        self.assertEqual(call["options"], {"idempotency_key": "k1"})
+        self.assertEqual(params["client_reference_id"], "h1")
+        self.assertEqual(params["discounts"], [{"coupon": "murmi_nonprofit_50"}])
+        self.assertNotIn("allow_promotion_codes", params)
+        self.assertNotIn("payment_method_types", params)
+        self.assertNotIn("automatic_tax", params)
+        self.assertEqual(params["billing_address_collection"], "auto")
+        gw.create_checkout(customer="cus_1", mode="payment", price_id="price_2", host_id="h1",
+                           success_url="s", cancel_url="c", coupon=None, idempotency_key="k2",
+                           automatic_tax=True)
+        params = client.v1.checkout.sessions.create.call_args.kwargs["params"]
+        self.assertIs(params["allow_promotion_codes"], False)
+        self.assertEqual(params["automatic_tax"], {"enabled": True})
+        self.assertEqual(params["payment_intent_data"]["metadata"]["plan"], "event_pass")
+
+        payload = json.dumps(event("invoice.paid", {"id": "in_1"}, "evt_live")).encode()
+        with mock.patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": WEBHOOK_SECRET}):
+            self.assertEqual(gw.construct_event(payload, sign(payload))["id"], "evt_live")
+            with self.assertRaises(Exception):
+                gw.construct_event(payload, sign(payload, "whsec_other"))
+        with mock.patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}):
+            with self.assertRaises(Exception):
+                gw.construct_event(payload, sign(payload))
+
+
 class StripeSetupScriptTests(unittest.TestCase):
     def test_catalogue_matches_plans(self):
         from backend.scripts import stripe_setup

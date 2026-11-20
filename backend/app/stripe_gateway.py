@@ -230,10 +230,10 @@ class LiveStripeGateway:
         if self._portal_config:
             return self._portal_config
         configs = self.client.v1.billing_portal.configurations.list(params={"active": True, "limit": 100})
-        for config in configs.data:
-            if (config.metadata or {}).get(PORTAL_METADATA_KEY) == PORTAL_METADATA_VALUE:
-                self._portal_config = config.id
-                return config.id
+        for config in (_plain(c) for c in configs.data):
+            if (config.get("metadata") or {}).get(PORTAL_METADATA_KEY) == PORTAL_METADATA_VALUE:
+                self._portal_config = config["id"]
+                return config["id"]
         _log.warning("No Murmi portal configuration found; using the account default (run scripts.stripe_setup)")
         return None
 

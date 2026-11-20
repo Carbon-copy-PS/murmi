@@ -218,47 +218,50 @@ class Setup:
         }
         if self.base_url:
             params["default_return_url"] = f"{self.base_url}/dashboard"
-        configs = self.client.v1.billing_portal.configurations.list(params={"limit": 100})
-        for config in configs.data:
-            if (config.metadata or {}).get("murmi_portal") == PORTAL_METADATA["murmi_portal"]:
+        configs = self.client.v1.billing_portal.configurations.list(
+            params={"limit": 100, "expand": ["data.features.subscription_update.products"]}
+        )
+        for config in (c.to_dict() for c in configs.data):
+            if (config.get("metadata") or {}).get("murmi_portal") == PORTAL_METADATA["murmi_portal"]:
                 if not self._portal_matches(config, features):
                     update = dict(params)
-                    if not config.active:
+                    if not config.get("active"):
                         update["active"] = True
-                    self.client.v1.billing_portal.configurations.update(config.id, params=update)
-                    self.updated.append(f"portal configuration {config.id}")
+                    self.client.v1.billing_portal.configurations.update(config["id"], params=update)
+                    self.updated.append(f"portal configuration {config['id']}")
                 else:
-                    self.existing.append(f"portal configuration {config.id}")
+                    self.existing.append(f"portal configuration {config['id']}")
                 return
         config = self.client.v1.billing_portal.configurations.create(params=params)
         self.created.append(f"portal configuration {config.id}")
 
     @staticmethod
-    def _portal_matches(config, features: dict) -> bool:
-        f = config.features
-        try:
-            update = f.subscription_update
-            products = {
-                (p.product, tuple(sorted(p.prices))) for p in (update.products or [])
-            }
-            wanted = {
-                (p["product"], tuple(sorted(p["prices"])))
-                for p in features["subscription_update"]["products"]
-            }
-            conditions = [c.type for c in (update.schedule_at_period_end.conditions or [])]
-            return bool(
-                config.active
-                and update.enabled
-                and products == wanted
-                and update.proration_behavior == "always_invoice"
-                and conditions == ["decreasing_item_amount"]
-                and f.subscription_cancel.enabled
-                and f.subscription_cancel.mode == "at_period_end"
-                and f.payment_method_update.enabled
-                and f.invoice_history.enabled
-            )
-        except AttributeError:
-            return False
+    def _portal_matches(config: dict, features: dict) -> bool:
+        f = config.get("features") or {}
+        update = f.get("subscription_update") or {}
+        cancel = f.get("subscription_cancel") or {}
+        products = {
+            (p.get("product"), tuple(sorted(p.get("prices") or [])))
+            for p in (update.get("products") or [])
+        }
+        wanted = {
+            (p["product"], tuple(sorted(p["prices"])))
+            for p in features["subscription_update"]["products"]
+        }
+        conditions = [
+            c.get("type") for c in ((update.get("schedule_at_period_end") or {}).get("conditions") or [])
+        ]
+        return bool(
+            config.get("active")
+            and update.get("enabled")
+            and products == wanted
+            and update.get("proration_behavior") == "always_invoice"
+            and conditions == ["decreasing_item_amount"]
+            and cancel.get("enabled")
+            and cancel.get("mode") == "at_period_end"
+            and (f.get("payment_method_update") or {}).get("enabled")
+            and (f.get("invoice_history") or {}).get("enabled")
+        )
 
     def run(self, annual: bool) -> int:
         for plan in PRODUCTS:
