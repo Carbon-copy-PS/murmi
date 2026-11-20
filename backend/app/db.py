@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import (
@@ -1234,6 +1234,7 @@ class Database:
             "analysis_quality": getattr(row, "analysis_quality", None) or "standard",
             "ai_paused": bool(getattr(row, "ai_paused", False)),
             "template_id": getattr(row, "template_id", None),
+            "archived": getattr(row, "archived_at", None) is not None,
             "transcript": [t.payload for t in transcript],
             "statements": statement_payloads,
             "members": {
@@ -1463,5 +1464,45 @@ class Database:
             await db.commit()
 
     async def purge_expired(self) -> list[str]:
-        # Session data is retained indefinitely — never delete anything.
+        # Session data is retained indefinitely — never delete anything. A plan lapse
+        # never touches expires_at either, so nothing here can shorten retention.
         return []
+
+    async def extend_owner_sessions(self, host_id: str, retention_days: int | None) -> int:
+        """Raise expires_at of a host's sessions to created_at + retention. Never shortens.
+
+        retention_days None means unlimited. Returns the number of rows extended.
+        """
+        if not self.enabled or not host_id:
+            return 0
+        span = (
+            timedelta(seconds=NEVER_EXPIRES_SECONDS)
+            if retention_days is None
+            else timedelta(days=int(retention_days))
+        )
+        target = SessionRow.created_at + span
+        async with self._sessionmaker() as db:
+            result = await db.execute(
+                update(SessionRow)
+                .where(SessionRow.owner_host_id == host_id, SessionRow.expires_at < target)
+                .values(expires_at=target)
+            )
+            await db.commit()
+        return int(result.rowcount or 0)
+
+    async def _set_archived(self, session_id: str, archived: bool) -> None:
+        if not self.enabled:
+            return
+        async with self._sessionmaker() as db:
+            await db.execute(
+                update(SessionRow)
+                .where(SessionRow.id == session_id)
+                .values(archived_at=datetime.now(timezone.utc) if archived else None)
+            )
+            await db.commit()
+
+    async def archive_session(self, session_id: str) -> None:
+        await self._set_archived(session_id, True)
+
+    async def unarchive_session(self, session_id: str) -> None:
+        await self._set_archived(session_id, False)

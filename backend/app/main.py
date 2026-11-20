@@ -23,7 +23,7 @@ from .session import SessionManager, DEFAULT_COMMON_GROUND_MODE, normalize_commo
 from .transcription import TranscriptionService
 from .analysis import AnalysisService, CG_PROMPT_VERSION
 from .realtime_transcription import RealtimeTranscriptionSession
-from .db import Database
+from .db import NEVER_EXPIRES_SECONDS, Database
 from .languages import LANGUAGE_CODES as PARTICIPANT_LANGUAGES
 from .reporting import (
     build_opinion_landscape,
@@ -33,7 +33,7 @@ from .reporting import (
 )
 from .accounts import accounts
 from .billing import allows_feature
-from .entitlements import billing_enabled, session_entitlements, set_account_state_provider
+from .entitlements import billing_enabled, retention_expiry, session_entitlements, set_account_state_provider
 from .metering import DebitResult, ledger
 from .plans import PUBLIC_PLAN_ORDER, get_plan, pcm16_seconds, plan_public
 from .routes_billing import cookie_host_id, router as billing_router
@@ -556,6 +556,12 @@ async def create_session(request: Request, req: CreateSessionRequest = CreateSes
     )
     session = sessions.get(session_id)
     ent = session_entitlements(session, now)
+    if billing_enabled():
+        # Plan-driven retention; unlimited plans and passes get the far-future expiry.
+        expiry = retention_expiry(ent, session.created_at)
+        session.expires_at = (
+            expiry if expiry is not None else session.created_at + NEVER_EXPIRES_SECONDS
+        )
     if quality == "enhanced" and not (
         ent.features.enhanced_analysis and _enhanced_analysis_enabled()
     ):

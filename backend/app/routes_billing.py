@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from .accounts import COOKIE_MAX_AGE_SECONDS, COOKIE_NAME, AccountError, accounts
+from .db import NEVER_EXPIRES_SECONDS
+from .entitlements import billing_enabled, entitlements_for
+from .plans import get_plan
 
 router = APIRouter()
 
@@ -198,7 +202,7 @@ async def account_sessions(request: Request):
             "topic": session.topic,
             "createdAt": session.created_at,
             "expiresAt": _history_expiry(session.expires_at),
-            "archived": bool(previous.get("archived", False)),
+            "archived": bool(session.archived),
             "billedSeconds": previous.get("billedSeconds", 0.0),
             "statementCount": len(session.statements),
             "participantCount": max(len(session.participant_names), len(session.participants)),
@@ -210,3 +214,65 @@ async def account_sessions(request: Request):
         item["billedMinutes"] = round(seconds / 60, 1)
         result.append(item)
     return {"sessions": result}
+
+
+class ArchiveRequest(BaseModel):
+    archived: bool = True
+
+
+@router.post("/api/account/sessions/{session_id}/archive")
+async def archive_session(session_id: str, body: ArchiveRequest, request: Request):
+    """Hide a session from the active list (kept forever) or bring it back. Owner only."""
+    host_id = _require_host(request)
+    from . import main  # late import: main imports this module
+
+    session = main.sessions.get(session_id)
+    if session is None or session.owner_host_id != host_id:
+        raise HTTPException(status_code=404, detail={"code": "not_found"})
+    ent = _owner_entitlements(host_id)
+    if ent is None or not get_plan(ent.effective_plan_id).archive:
+        raise HTTPException(status_code=403, detail={"code": "feature_locked"})
+    session.archived = body.archived
+    if main.db.enabled:
+        if body.archived:
+            await main.db.archive_session(session_id)
+        else:
+            await main.db.unarchive_session(session_id)
+    return {"id": session_id, "archived": session.archived}
+
+
+def _owner_entitlements(host_id: str, now: datetime | None = None):
+    now = now or datetime.now(timezone.utc)
+    state = accounts.state(host_id, now)
+    return entitlements_for(state, now) if state is not None else None
+
+
+async def apply_retention_upgrade(host_id: str, now: datetime | None = None) -> int:
+    """Extend a host's sessions to its current plan retention. Only ever extends.
+
+    Called after an upgrade (Stripe apply step). A downgrade or lapse never calls this
+    in a way that shortens: expiries are only raised, so existing sessions are kept.
+    Returns the number of sessions extended (database rows plus in-memory only sessions).
+    """
+    if not billing_enabled():
+        return 0
+    ent = _owner_entitlements(host_id, now)
+    if ent is None:
+        return 0
+    from . import main  # late import: main imports this module
+
+    days = ent.retention_days
+    extended = 0
+    if main.db.enabled:
+        extended = await main.db.extend_owner_sessions(host_id, days)
+    for session in list(main.sessions.sessions.values()):
+        if session.owner_host_id != host_id or session.expires_at is None:
+            continue
+        target = session.created_at + (
+            NEVER_EXPIRES_SECONDS if days is None else days * 86400
+        )
+        if target > session.expires_at:
+            session.expires_at = target
+            if not main.db.enabled:
+                extended += 1
+    return extended

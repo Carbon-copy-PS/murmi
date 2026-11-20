@@ -104,6 +104,7 @@ class Session:
     analysis_quality: str = "standard"  # "standard" | "enhanced"
     template_id: Optional[str] = None
     ai_paused: bool = False  # AI processing paused after the grace buffer ran out
+    archived: bool = False  # hidden from the active list, kept forever (Organisation)
 
 
 SILENCE_THRESHOLD = 0.01
@@ -257,6 +258,7 @@ class SessionManager:
         session.analysis_quality = data.get("analysis_quality") or "standard"
         session.template_id = data.get("template_id") or None
         session.ai_paused = bool(data.get("ai_paused") or False)
+        session.archived = bool(data.get("archived") or False)
         for client_id, member in data.get("members", {}).items():
             pid = member.get("participant_id")
             if client_id and pid:
