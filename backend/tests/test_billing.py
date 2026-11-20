@@ -130,23 +130,26 @@ class HostPlanHttpTests(unittest.TestCase):
         self.assertEqual(allowed["code"], "cgNeedsVotes")
 
     def test_custom_cg_instructions_locked_on_free_open_on_community(self):
-        from backend.app.billing import allows_feature
+        from datetime import datetime, timezone
 
+        from backend.app.entitlements import session_entitlements
+
+        now = datetime.now(timezone.utc)
         free_id = self._host("free", "ci-free@example.com")
-        self.assertFalse(allows_feature(sessions.get(free_id), "common_ground_instructions"))
-        self.assertTrue(allows_feature(sessions.get(free_id), "common_ground"))
+        self.assertFalse(session_entitlements(sessions.get(free_id), now).features.custom_cg_instructions)
         self.client = TestClient(app)
         paid_id = self._host("community", "ci-comm@example.com")
-        self.assertTrue(allows_feature(sessions.get(paid_id), "common_ground_instructions"))
+        self.assertTrue(session_entitlements(sessions.get(paid_id), now).features.custom_cg_instructions)
 
     def test_billing_off_allows_every_feature(self):
+        from datetime import datetime, timezone
         from types import SimpleNamespace
 
-        from backend.app.billing import allows_feature
+        from backend.app.entitlements import session_entitlements
 
         with mock.patch.dict(os.environ, {"BILLING_MODE": "off"}):
-            self.assertTrue(allows_feature(SimpleNamespace(owner_host_id=None), "common_ground_instructions"))
-
+            ent = session_entitlements(SimpleNamespace(owner_host_id=None), datetime.now(timezone.utc))
+            self.assertTrue(ent.features.custom_cg_instructions)
 
 if __name__ == "__main__":
     unittest.main()

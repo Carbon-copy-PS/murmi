@@ -17,7 +17,8 @@ from backend.app import main as main_mod
 from backend.app.accounts import EventPass, Subscription, accounts
 from backend.app.entitlements import FREE_TRIAL_SECONDS, set_account_state_provider
 from backend.app.main import app, sessions
-from backend.app.metering import ledger
+from backend.app.metering import SYNTHESIS_MAX_PER_SESSION, ledger, synthesis_limiter
+from backend.app.plans import get_plan
 
 BILLING_TYPES = {"plan_status", "plan_usage", "billing_state", "plan_limit"}
 COMMUNITY_SECONDS = 180 * 60
@@ -76,6 +77,8 @@ class BillingWebsocketTests(unittest.TestCase):
         self.addCleanup(ledger.reset)
         sessions.sessions.clear()
         self.addCleanup(sessions.sessions.clear)
+        synthesis_limiter.reset()
+        self.addCleanup(synthesis_limiter.reset)
         main_mod.recording_streams.clear()
         self.addCleanup(main_mod.recording_streams.clear)
         self.bridge = FakeBridge()
@@ -86,10 +89,10 @@ class BillingWebsocketTests(unittest.TestCase):
         self.addCleanup(bridge_patch.stop)
         self.client = TestClient(app)
 
-    def _owned_session(self, seconds_left=2, plan_id="community"):
+    def _owned_session(self, seconds_left=2, plan_id="community", email="owner@example.com"):
         response = self.client.post(
             "/api/auth/signup",
-            json={"email": "owner@example.com", "password": "password123", "turnstileToken": "t"},
+            json={"email": email, "password": "password123", "turnstileToken": "t"},
         )
         self.assertEqual(response.status_code, 200, response.text)
         host_id = response.json()["hostId"]
@@ -102,7 +105,7 @@ class BillingWebsocketTests(unittest.TestCase):
                 host_id=host_id, plan_id=plan_id, status="active",
                 period_start=now - timedelta(days=1), period_end=now + timedelta(days=29),
                 stripe_subscription_id=f"sub_{host_id}",
-                seconds_used=COMMUNITY_SECONDS - seconds_left,
+                seconds_used=get_plan(plan_id).allowance_minutes * 60 - seconds_left,
             )))
         created = self.client.post("/api/sessions", json={"topic": "Housing"})
         self.assertEqual(created.status_code, 200, created.text)
@@ -130,7 +133,7 @@ class BillingWebsocketTests(unittest.TestCase):
         raise AssertionError([m.get("type") for m in seen])
 
     def test_participant_never_receives_billing_messages(self):
-        _host_id, session_id = self._owned_session(seconds_left=2)
+        _host_id, session_id = self._owned_session(seconds_left=2, plan_id="pro")
         owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
         anon = TestClient(app)
         participant, _ = self._join(anon, session_id, "Pat", "pat-client", False)
@@ -158,7 +161,7 @@ class BillingWebsocketTests(unittest.TestCase):
             self.assertNotIn("minutes", raw.lower())
 
     def test_cohost_gets_neutral_ai_status_only(self):
-        _host_id, session_id = self._owned_session(seconds_left=2)
+        _host_id, session_id = self._owned_session(seconds_left=2, plan_id="pro")
         owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
         cohost_client = TestClient(app)
         cohost, cohost_pid = self._join(cohost_client, session_id, "Co", "co-client", True)
@@ -230,8 +233,7 @@ class BillingWebsocketTests(unittest.TestCase):
     def _with_cohost(self, session_id):
         owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
         cohost, cohost_pid = self._join(TestClient(app), session_id, "Co", "co-client", True)
-        owner.send_json({"type": "set_host", "participantId": cohost_pid, "host": True})
-        _recv_until(cohost, lambda m: m.get("type") == "hosts_updated" and cohost_pid in m["hostIds"])
+        sessions.set_host(session_id, cohost_pid, True)  # bypasses the plan gate on purpose
         return owner, cohost
 
     def test_feature_locked_reaches_only_the_billing_owner(self):
@@ -243,6 +245,116 @@ class BillingWebsocketTests(unittest.TestCase):
         owner.send_json({"type": "set_common_ground_instructions", "instructions": "Be brief"})
         locked = _recv_until(owner, _type("plan_limit"))[-1]
         self.assertEqual(locked["code"], "feature_locked")
+
+    def _start_cg(self, owner):
+        owner.send_json({"type": "get_common_ground", "mode": "generic", "analysis": {}})
+
+    def test_free_can_generate_common_ground_and_report(self):
+        _host_id, session_id = self._owned_session(plan_id="free")
+        owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
+        with mock.patch.object(main_mod.analysis, "generate_common_ground", mock.AsyncMock(return_value=None)), \
+                mock.patch.object(main_mod, "run_report_generation", mock.AsyncMock()):
+            self._start_cg(owner)
+            messages = _recv_until(owner, _type("common_ground_pending"))
+            owner.send_json({"type": "finalize_report"})
+            messages += _recv_until(owner, _type("voting_status_updated"))
+            owner.send_json({"type": "regenerate_report"})
+            owner.send_json({"type": "publish_report"})
+            messages += _drain(owner)
+        self.assertNotIn("plan_limit", [m.get("type") for m in messages])
+
+    def test_free_cannot_set_custom_instructions(self):
+        _host_id, session_id = self._owned_session(plan_id="free")
+        owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
+        owner.send_json({"type": "set_common_ground_instructions", "instructions": "Be brief"})
+        locked = _recv_until(owner, _type("plan_limit"))[-1]
+        self.assertEqual(locked["code"], "feature_locked")
+        self.assertEqual(locked["feature"], "custom_cg_instructions")
+        self.assertNotEqual(sessions.get(session_id).common_ground_instructions, "Be brief")
+
+    def test_community_cannot_add_cohost_pro_can_up_to_4(self):
+        _host_id, session_id = self._owned_session(plan_id="community")
+        owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
+        guest, guest_pid = self._join(TestClient(app), session_id, "G", "g-client", False)
+        owner.send_json({"type": "set_host", "participantId": guest_pid, "host": True})
+        locked = _recv_until(owner, _type("plan_limit"))[-1]
+        self.assertEqual((locked["code"], locked["feature"]), ("feature_locked", "cohosts"))
+        self.assertFalse(sessions.is_host(session_id, guest_pid))
+        for message in _drain(guest):
+            self.assertNotIn(message.get("type"), BILLING_TYPES)
+
+        _host_id, session_id = self._owned_session(plan_id="pro", email="pro@example.com")
+        owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
+        guests = [self._join(TestClient(app), session_id, f"G{i}", f"g{i}-client", False) for i in range(5)]
+        for _ws, pid in guests[:4]:
+            owner.send_json({"type": "set_host", "participantId": pid, "host": True})
+            _recv_until(owner, lambda m, pid=pid: m.get("type") == "hosts_updated" and pid in m["hostIds"])
+        owner.send_json({"type": "set_host", "participantId": guests[4][1], "host": True})
+        locked = _recv_until(owner, _type("plan_limit"))[-1]
+        self.assertEqual((locked["code"], locked["feature"]), ("feature_locked", "max_cohosts"))
+        self.assertFalse(sessions.is_host(session_id, guests[4][1]))
+        # Demoting is always allowed.
+        owner.send_json({"type": "set_host", "participantId": guests[0][1], "host": False})
+        _recv_until(owner, lambda m: m.get("type") == "hosts_updated" and guests[0][1] not in m["hostIds"])
+
+    def test_mic_handover_needs_cohosts(self):
+        _host_id, session_id = self._owned_session(plan_id="free")
+        owner, owner_pid = self._join(self.client, session_id, "Owner", "owner-client", True)
+        guest, guest_pid = self._join(TestClient(app), session_id, "G", "g-client", True)
+        sessions.set_host(session_id, guest_pid, True)  # bypasses the plan gate on purpose
+        owner.send_json({"type": "set_recorder", "participantId": guest_pid})
+        locked = _recv_until(owner, _type("plan_limit"))[-1]
+        self.assertEqual(locked["feature"], "cohosts")
+        self.assertEqual(sessions.get(session_id).host_participant_id, owner_pid)
+        # Handing the recorder back to the owner is always allowed.
+        sessions.set_recorder(session_id, guest_pid)
+        owner.send_json({"type": "set_recorder", "participantId": owner_pid})
+        _recv_until(owner, lambda m: m.get("type") == "hosts_updated" and m.get("recorderId", owner_pid) == owner_pid)
+        self.assertEqual(sessions.get(session_id).host_participant_id, owner_pid)
+
+    def test_synthesis_rate_limited(self):
+        _host_id, session_id = self._owned_session(plan_id="free")
+        owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
+        guest, _ = self._join(TestClient(app), session_id, "G", "g-client", False)
+        with mock.patch.object(main_mod.analysis, "generate_common_ground", mock.AsyncMock(return_value=None)):
+            self._start_cg(owner)
+            _recv_until(owner, _type("common_ground_pending"))
+            self._start_cg(owner)
+            limited = _recv_until(owner, _type("rate_limited"))[-1]
+        self.assertEqual(limited["kind"], "common_ground")
+        self.assertGreater(limited["retryAfterSeconds"], 0)
+        for message in _drain(guest):
+            self.assertNotEqual(message.get("type"), "rate_limited")
+            self.assertNotIn(message.get("type"), BILLING_TYPES)
+
+    def test_synthesis_limiter_window_and_session_cap(self):
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        limiter = main_mod.SynthesisRateLimiter()
+        self.assertTrue(limiter.allow("s", "report", now))
+        self.assertFalse(limiter.allow("s", "report", now + timedelta(seconds=29)))
+        self.assertTrue(limiter.allow("other", "report", now))
+        self.assertTrue(limiter.allow("s", "recommendations", now))
+        t = now
+        allowed = 1
+        for _ in range(SYNTHESIS_MAX_PER_SESSION + 5):
+            t += timedelta(seconds=31)
+            allowed += limiter.allow("s", "report", t)
+        self.assertEqual(allowed, SYNTHESIS_MAX_PER_SESSION)
+
+    def test_billing_off_all_features(self):
+        with mock.patch.dict(os.environ, {"BILLING_MODE": "off"}):
+            session_id = self.client.post("/api/sessions", json={"topic": "T"}).json()["sessionId"]
+            owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
+            guests = [self._join(TestClient(app), session_id, f"G{i}", f"g{i}", False) for i in range(3)]
+            owner.send_json({"type": "set_common_ground_instructions", "instructions": "Be brief"})
+            messages = _recv_until(owner, _type("common_ground_instructions_updated"))
+            for _ws, pid in guests:
+                owner.send_json({"type": "set_host", "participantId": pid, "host": True})
+                _recv_until(owner, lambda m, pid=pid: m.get("type") == "hosts_updated" and pid in m["hostIds"])
+            owner.send_json({"type": "set_recorder", "participantId": guests[0][1]})
+            messages += _drain(owner)
+        self.assertNotIn("plan_limit", [m.get("type") for m in messages])
+        self.assertNotIn("rate_limited", [m.get("type") for m in messages])
 
     def test_exhausted_allowance_does_not_block_synthesis(self):
         _host_id, session_id = self._owned_session(plan_id="free")  # trial fully used

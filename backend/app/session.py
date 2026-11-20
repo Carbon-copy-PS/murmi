@@ -71,6 +71,7 @@ class Session:
     transcript: list = field(default_factory=list)
     host_participant_id: Optional[str] = None
     host_client_ids: set[str] = field(default_factory=set)
+    owner_client_ids: set[str] = field(default_factory=set)  # browsers the billing owner joined from
     active_mic_id: Optional[str] = None
     recording: bool = False
     statements: list[Statement] = field(default_factory=list)

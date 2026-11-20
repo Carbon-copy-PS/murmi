@@ -32,9 +32,8 @@ from .reporting import (
     narrative_evidence,
 )
 from .accounts import accounts
-from .billing import allows_feature
 from .entitlements import billing_enabled, retention_expiry, session_entitlements, set_account_state_provider
-from .metering import DebitResult, ledger
+from .metering import DebitResult, SynthesisRateLimiter, ledger, synthesis_limiter
 from .plans import PUBLIC_PLAN_ORDER, get_plan, pcm16_seconds, plan_public
 from .routes_billing import cookie_host_id, router as billing_router
 
@@ -146,6 +145,53 @@ async def reject_feature(websocket: WebSocket, feature: str, *, owner: bool) -> 
         })
     except Exception:
         pass
+
+
+def _participant_for(session, websocket):
+    if session is None:
+        return None
+    for participant in list(session.participants.values()):
+        if participant.websocket is websocket:
+            return participant
+    return None
+
+
+async def require_feature(websocket: WebSocket, session, feature: str) -> bool:
+    """True when the session's plan includes `feature`. When it does not, only the billing
+    owner hears `plan_limit feature_locked`; anyone else gets a neutral `not_available`."""
+    ent = session_entitlements(session, datetime.now(timezone.utc))
+    if getattr(ent.features, feature, False) is True:
+        return True
+    await _deny_feature(websocket, session, feature)
+    return False
+
+
+async def _deny_feature(websocket: WebSocket, session, feature: str) -> None:
+    participant = _participant_for(session, websocket)
+    owner = bool(participant is not None and getattr(participant, "billing_owner", False))
+    if owner:
+        await reject_feature(websocket, feature, owner=True)
+        return
+    try:
+        await websocket.send_json({"type": "error", "code": "not_available"})
+    except Exception:
+        pass
+
+
+async def allow_synthesis(websocket: WebSocket, session_id: str, kind: str) -> bool:
+    """Per-session synthesis rate limit (not billing info, so any host may be told)."""
+    now = datetime.now(timezone.utc)
+    if synthesis_limiter.allow(session_id, kind, now):
+        return True
+    try:
+        await websocket.send_json({
+            "type": "rate_limited",
+            "kind": kind,
+            "retryAfterSeconds": synthesis_limiter.retry_after_seconds(session_id, kind, now),
+        })
+    except Exception:
+        pass
+    return False
 
 
 async def notify_plan_limit(session_id: str, code: str, feature: str | None = None) -> None:
@@ -819,8 +865,6 @@ async def run_recommendations(
     session = sessions.get(session_id)
     participant = session.participants.get(participant_id) if session else None
     if not participant:
-        if session:
-            session._recommendations_inflight = False
         return
 
     await participant.websocket.send_json({"type": "recommendations_pending"})
@@ -847,9 +891,6 @@ async def run_recommendations(
 
     participant = sessions.get(session_id).participants.get(participant_id)
     if not participant:
-        current = sessions.get(session_id)
-        if current:
-            current._recommendations_inflight = False
         return
 
     succeeded = bool(
@@ -864,8 +905,6 @@ async def run_recommendations(
         session.recommendations_used = int(session.recommendations_used or 0) + 1
         await _safe_db(db.update_recommendations_used(session_id, session.recommendations_used))
         await push_plan_usage(session_id)
-    if session is not None:
-        session._recommendations_inflight = False
 
     if succeeded:
         await participant.websocket.send_json({
@@ -1349,6 +1388,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
     ):
         # Host rights follow the account: the owner is host from any signed-in browser.
         session.host_client_ids.add(client_id)
+        session.owner_client_ids.add(client_id)
 
     existed = sessions.exists(session_id)
     participant_id = await sessions.join(
@@ -1376,6 +1416,8 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
         joined_participant = session.participants.get(participant_id)
         if joined_participant is not None:
             joined_participant.billing_owner = is_billing_owner
+            if is_billing_owner and client_id:
+                session.owner_client_ids.add(client_id)
         await send_plan_status(websocket, session, billing_owner=is_billing_owner)
 
     try:
@@ -1532,27 +1574,14 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 session = sessions.get(session_id)
-                if not allows_feature(session, "recommendations"):
-                    await reject_feature(websocket, "recommendations", owner=_is_billing_owner(session_id, participant_id))
-                    continue
-                if (
-                    session
-                    and (
-                        session.recommendations_used
-                        or getattr(session, "_recommendations_inflight", False)
-                    )
-                    and not allows_feature(session, "recommendations_repeat")
-                ):
-                    await reject_feature(websocket, "recommendations", owner=_is_billing_owner(session_id, participant_id))
-                    continue
-                if session and not allows_feature(session, "recommendations_repeat"):
-                    session._recommendations_inflight = True
                 block = ai_block(session)
                 if block:
                     await notify_plan_limit(session_id, block)
                     continue
                 payload = data.get("analysis")
                 if not isinstance(payload, dict):
+                    continue
+                if not await allow_synthesis(websocket, session_id, "recommendations"):
                     continue
                 count = data.get("count", 3)
                 session = sessions.get(session_id)
@@ -1582,9 +1611,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 session = sessions.get(session_id)
-                if not allows_feature(session, "common_ground"):
-                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
-                    continue
                 block = ai_block(session)
                 if block:
                     await notify_plan_limit(session_id, block)
@@ -1593,9 +1619,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     session.common_ground_mode if session else DEFAULT_COMMON_GROUND_MODE
                 )
                 mode = normalize_common_ground_mode(raw_mode)
-                if mode == "policy" and not allows_feature(session, "common_ground_policy"):
-                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
-                    continue
                 client_analysis = data.get("analysis") if isinstance(data.get("analysis"), dict) else {}
 
                 if mode == "policy":
@@ -1619,6 +1642,8 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                         session_id, mode="generic"
                     )
 
+                if not await allow_synthesis(websocket, session_id, "common_ground"):
+                    continue
                 topic = session.topic if session else None
                 language = session_statement_language(session_id) if session else None
                 await sessions.broadcast(session_id, {"type": "common_ground_pending", "mode": mode})
@@ -1628,9 +1653,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 
             elif msg_type == "endorse_common_ground":
                 if not sessions.is_host(session_id, participant_id):
-                    continue
-                if not allows_feature(sessions.get(session_id), "common_ground"):
-                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 cg_id = data.get("id")
                 if not cg_id:
@@ -1691,15 +1713,11 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 session = sessions.get(session_id)
                 status = session.report_status if session else "none"
                 regenerating = msg_type == "regenerate_report" or status not in ("none", "failed")
-                if regenerating and not allows_feature(session, "report_regenerate"):
-                    await reject_feature(websocket, "report_regenerate", owner=_is_billing_owner(session_id, participant_id))
-                    continue
-                if not regenerating and not allows_feature(session, "report_finalize"):
-                    await reject_feature(websocket, "report_finalize", owner=_is_billing_owner(session_id, participant_id))
-                    continue
                 block = ai_block(session)
                 if block:
                     await notify_plan_limit(session_id, block)
+                    continue
+                if not await allow_synthesis(websocket, session_id, "report"):
                     continue
                 if not sessions.begin_report_generation(session_id):
                     continue
@@ -1719,9 +1737,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 
             elif msg_type == "publish_report":
                 if not sessions.is_host(session_id, participant_id):
-                    continue
-                if not allows_feature(sessions.get(session_id), "public_results"):
-                    await reject_feature(websocket, "public_results", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 snapshot = sessions.publish_report(session_id)
                 if not snapshot:
@@ -1787,9 +1802,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 
             elif msg_type == "dismiss_common_ground":
                 if not sessions.is_host(session_id, participant_id):
-                    continue
-                if not allows_feature(sessions.get(session_id), "common_ground"):
-                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 cg_id = data.get("id") or ""
                 if not cg_id or not sessions.remove_common_ground(session_id, cg_id):
@@ -1884,6 +1896,16 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 target = data.get("participantId")
                 make_host = bool(data.get("host", True))
                 session = sessions.get(session_id)
+                if make_host and target and session:
+                    target_p = session.participants.get(target)
+                    if target_p is not None and not sessions.is_host(session_id, target):
+                        if not await require_feature(websocket, session, "cohosts"):
+                            continue
+                        ent = session_entitlements(session, datetime.now(timezone.utc))
+                        cohosts = len(session.host_client_ids - session.owner_client_ids)
+                        if cohosts >= ent.max_cohosts:
+                            await _deny_feature(websocket, session, "max_cohosts")
+                            continue
                 if target and sessions.set_host(session_id, target, make_host):
                     session = sessions.get(session_id)
                     target_p = session.participants.get(target) if session else None
@@ -1897,6 +1919,14 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 target = data.get("participantId")
+                session = sessions.get(session_id)
+                target_p = session.participants.get(target) if session and target else None
+                if (
+                    target_p is not None
+                    and target_p.client_id not in session.owner_client_ids
+                    and not await require_feature(websocket, session, "cohosts")
+                ):
+                    continue
                 if target and sessions.set_recorder(session_id, target):
                     # The old recorder's stream ends; the new one starts on its first frame.
                     entry = recording_streams.get(session_id)
@@ -1919,9 +1949,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             elif msg_type == "set_common_ground_mode":
                 if not sessions.is_host(session_id, participant_id):
                     continue
-                if not allows_feature(sessions.get(session_id), "common_ground"):
-                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
-                    continue
                 mode = sessions.set_common_ground_mode(session_id, data.get("mode"))
                 if mode:
                     await _safe_db(db.save_common_ground(sessions.get(session_id)))
@@ -1933,8 +1960,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             elif msg_type == "set_common_ground_instructions":
                 if not sessions.is_host(session_id, participant_id):
                     continue
-                if not allows_feature(sessions.get(session_id), "common_ground_instructions"):
-                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
+                if not await require_feature(websocket, sessions.get(session_id), "custom_cg_instructions"):
                     continue
                 instructions = sessions.set_common_ground_instructions(
                     session_id, data.get("instructions"),

@@ -38,6 +38,10 @@ ACCOUNT_ALERT_FRACTION = 0.5
 ACCOUNT_ALERT_WINDOW = timedelta(hours=1)
 _EPSILON = 1e-6
 
+SYNTHESIS_MIN_INTERVAL_SECONDS = 30
+SYNTHESIS_MAX_PER_SESSION = 30
+SynthesisKind = Literal["common_ground", "report", "recommendations"]
+
 
 def _env_float(name: str, default: float) -> float:
     try:
@@ -487,6 +491,49 @@ class Ledger:
                 self._unsent = rows
                 self._dirty |= dirty
             self._flushing = False
+
+
+class SynthesisRateLimiter:
+    """On-demand synthesis is unmetered but rate limited: 1 request per 30 s and 30 per
+    session, counted separately per kind. Only allowed requests are counted."""
+
+    def __init__(self) -> None:
+        self._last: dict[tuple[str, str], datetime] = {}
+        self._count: dict[tuple[str, str], int] = {}
+
+    def allow(self, session_id: str, kind: SynthesisKind, now: datetime) -> bool:
+        key = (session_id, kind)
+        now = _utc(now)
+        if self._count.get(key, 0) >= SYNTHESIS_MAX_PER_SESSION:
+            return False
+        last = self._last.get(key)
+        if last is not None and (now - last).total_seconds() < SYNTHESIS_MIN_INTERVAL_SECONDS:
+            return False
+        self._last[key] = now
+        self._count[key] = self._count.get(key, 0) + 1
+        return True
+
+    def retry_after_seconds(self, session_id: str, kind: SynthesisKind, now: datetime) -> int:
+        key = (session_id, kind)
+        if self._count.get(key, 0) >= SYNTHESIS_MAX_PER_SESSION:
+            return SYNTHESIS_MIN_INTERVAL_SECONDS
+        last = self._last.get(key)
+        if last is None:
+            return 0
+        wait = SYNTHESIS_MIN_INTERVAL_SECONDS - (_utc(now) - last).total_seconds()
+        return max(1, int(wait + 0.999))
+
+    def forget(self, session_id: str) -> None:
+        for table in (self._last, self._count):
+            for key in [k for k in table if k[0] == session_id]:
+                del table[key]
+
+    def reset(self) -> None:
+        self._last.clear()
+        self._count.clear()
+
+
+synthesis_limiter = SynthesisRateLimiter()
 
 
 def _build_ledger() -> Ledger:
