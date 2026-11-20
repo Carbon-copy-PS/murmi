@@ -568,73 +568,15 @@
     }
   },
   "plans": {
-    "authLead": "Crea un account host per aprire il pannello. Chi entra con un codice non ne ha bisogno.",
-    "planLead": "Scegli un piano per ospitare. Non viene addebitato nulla finché Stripe non è collegato.",
-    "dashboardTitle": "Pannello host",
-    "choosePlan": "Scegli un piano",
-    "sessionLead": "Il tuo piano è attivo. Avvia una sessione quando il gruppo è pronto.",
-    "yourPlan": "Il tuo piano",
-    "newSession": "Nuova sessione",
-    "logout": "Esci",
-    "daysUnit": "giorni",
-    "tokensUnit": "token",
-    "lockedPanel": "Scegli un piano per usare questa sezione.",
-    "noPlanYet": "Nessun piano",
-    "tabs": {
-      "overview": "Panoramica",
-      "sessions": "Sessioni",
-      "plans": "Piani"
-    },
-    "checking": "Controllo dell’account host…",
-    "account": "Account host",
-    "signup": "Registrati",
-    "login": "Accedi",
-    "email": "Email",
-    "password": "Password",
-    "showPassword": "Mostra password",
-    "hidePassword": "Nascondi password",
-    "notCharged": "I prezzi valgono per la fatturazione futura. Scegliere un piano non addebita nulla oggi.",
-    "free": "Gratis",
-    "priceMonth": "${{price}} / mese",
-    "perMonth": "/ mese",
-    "allowance": "{{days}} giorni · {{tokens}} token",
-    "eyebrowTrial": "Valutazione",
-    "eyebrowCircle": "Per i team",
-    "eyebrowCommons": "Piattaforma completa",
-    "choose": "Scegli {{name}}",
-    "renew": "Rinnova {{name}}",
-    "current": "Piano attuale",
-    "trialUsed": "Prova già usata",
-    "working": "In corso…",
     "changePlan": "Cambia piano",
-    "usage": "{{plan}} · {{days}} giorni · {{used}} / {{limit}} token",
+    "usage": "{{plan}} · {{minutes}} min rimasti",
     "roomFull": "Questa stanza è piena.",
     "sessionMissing": "Sessione non trovata.",
-    "summaryTrial": "Tutte le funzioni, per un periodo di valutazione.",
-    "summaryCircle": "Una stanza di lavoro per un solo host.",
-    "summaryCommons": "Nessun limite di stanza, con cinque host.",
-    "peopleLabel": "Persone",
-    "hostsLabel": "Host",
-    "unlimited": "Illimitate",
-    "benefits": {
-      "tokens": "{{days}} giorni o {{tokens}} token, a seconda di quale arriva prima",
-      "people": "Fino a {{count}} persone nella stanza",
-      "peopleUnlimited": "Persone illimitate nella stanza",
-      "hosts_one": "Fino a {{count}} host",
-      "hosts_other": "Fino a {{count}} host",
-      "commonGround": "Terreno comune IA, incluse le bozze di policy",
-      "repeatAi": "Tensioni ripetibili e rapporto rigenerabile",
-      "export": "Esporta i risultati in PDF, CSV o JSON",
-      "publicReport": "Pagina pubblica dei risultati",
-      "votingLong": "La votazione può restare aperta fino a 30 giorni",
-      "coreRoom": "Trascrizione dal vivo, affermazioni e voto anonimo",
-      "onePass": "Un passaggio sulle tensioni e un rapporto di sessione",
-      "votingShort": "La votazione può restare aperta fino a 3 giorni"
-    },
     "limits": {
-      "period_ended": "Questo periodo del piano è terminato.",
-      "tokens_exhausted": "Il limite di token di questo piano è esaurito.",
-      "no_plan": "Scegli un piano prima di ospitare."
+      "allowance_exhausted": "Il tuo tempo di discussione è esaurito.",
+      "email_unverified": "Conferma la tua e-mail per usare le funzioni IA.",
+      "no_owner": "Le funzioni IA non sono disponibili in questa sessione.",
+      "generic": "Le funzioni IA sono in pausa per questa sessione."
     },
     "locked": {
       "common_ground": "Il terreno comune IA è nel piano {{plan}}.",
@@ -644,23 +586,6 @@
       "host_seats": "Host aggiuntivi sono nel piano {{plan}}.",
       "voting_lifetime": "Una finestra di voto più lunga è nel piano {{plan}}.",
       "feature": "Questo è nel piano {{plan}}."
-    },
-    "errors": {
-      "invalid_email": "Inserisci un indirizzo email valido.",
-      "weak_password": "Usa almeno 8 caratteri.",
-      "email_taken": "Questa email ha già un account host.",
-      "invalid_credentials": "Email o password non corretti.",
-      "trial_used": "La prova si può avviare una sola volta.",
-      "unknown_plan": "Questo piano non è disponibile.",
-      "auth_required": "Accedi per ospitare una sessione.",
-      "auth_failed": "Accesso non riuscito. Riprova.",
-      "activate_failed": "Impossibile avviare questo piano.",
-      "load": "Impossibile caricare i piani.",
-      "network": "Server non raggiungibile.",
-      "period_ended": "Questo periodo è terminato. Rinnova per ospitare di nuovo.",
-      "tokens_exhausted": "Il limite di token è esaurito. Rinnova o cambia piano.",
-      "no_plan": "Scegli un piano prima di ospitare.",
-      "create": "Impossibile creare la sessione."
     }
   },
   "nonprofit": {
@@ -757,5 +682,279 @@
       "failed": "Non ha funzionato. Controlla i dati e riprova.",
       "network": "Impossibile raggiungere il server. Riprova."
     }
+  },
+  "nav": {
+    "label": "Navigazione principale",
+    "home": "Home",
+    "about": "Chi siamo",
+    "pricing": "Prezzi",
+    "host": "Ospita una sessione"
+  },
+  "home": {
+    "pricingLine": "Inizia gratis. Passa a un piano superiore quando le tue conversazioni crescono."
+  },
+  "host": {
+    "authLead": "Crea un account organizzatore gratuito per ospitare. Chi entra con un codice non ne ha mai bisogno.",
+    "createLead": "Prepara la stanza, poi condividi il codice. Chiunque abbia il codice può entrare.",
+    "checking": "Verifica dell'account…",
+    "signedInAs": "Accesso effettuato come {{email}}.",
+    "dashboard": "Il tuo account"
+  },
+  "auth": {
+    "switchLabel": "Account organizzatore",
+    "signup": "Crea account",
+    "login": "Accedi",
+    "email": "E-mail",
+    "password": "Password",
+    "newPassword": "Nuova password",
+    "passwordHint": "Almeno 8 caratteri.",
+    "showPassword": "Mostra password",
+    "hidePassword": "Nascondi password",
+    "forgotLink": "Password dimenticata?",
+    "forgotTitle": "Reimposta la password",
+    "forgotLead": "Inserisci la tua e-mail: ti invieremo un link per scegliere una nuova password.",
+    "forgotSubmit": "Invia il link",
+    "forgotSent": "Se esiste un account con questa e-mail, il link è in arrivo. Controlla la posta.",
+    "backToLogin": "Torna all'accesso",
+    "working": "Un momento…",
+    "checkEmailTitle": "Controlla la tua e-mail",
+    "checkEmailBody": "Abbiamo inviato un link di conferma a {{email}}. Aprilo per iniziare. Questa finestra prosegue da sola dopo la conferma.",
+    "resend": "Invia di nuovo",
+    "resent": "Inviata di nuovo. Controlla la posta in arrivo e lo spam.",
+    "checkAgain": "Ho confermato la mia e-mail",
+    "notYet": "Non ancora confermata. Apri prima il link nell'e-mail.",
+    "useOther": "Usa un'altra e-mail",
+    "verifying": "Conferma dell'e-mail…",
+    "verified": "E-mail confermata. Ti portiamo alla sessione…",
+    "verifyFailedTitle": "Questo link non ha funzionato",
+    "verifyFailedHelp": "Accedi e scegli «Invia di nuovo» per ricevere un nuovo link.",
+    "backToHosting": "Vai a ospitare",
+    "resetTitle": "Scegli una nuova password",
+    "resetLead": "Inserisci una nuova password per il tuo account organizzatore.",
+    "resetSubmit": "Salva password",
+    "resetDoneTitle": "Password aggiornata",
+    "resetDone": "Hai effettuato l'accesso con la nuova password.",
+    "errors": {
+      "invalid_email": "Inserisci un indirizzo e-mail valido.",
+      "weak_password": "Usa almeno 8 caratteri.",
+      "password_too_long": "La password è troppo lunga.",
+      "email_taken": "Esiste già un account con questa e-mail. Accedi.",
+      "invalid_credentials": "E-mail o password non corretti.",
+      "captcha_failed": "Il controllo di sicurezza non è riuscito. Riprova.",
+      "signup_throttled": "Troppe registrazioni da questa rete oggi. Riprova più tardi.",
+      "too_many_attempts": "Troppi tentativi. Attendi qualche minuto e riprova.",
+      "too_many_requests": "Troppe richieste. Attendi un attimo e riprova.",
+      "link_invalid": "Questo link non è valido o è già stato usato.",
+      "link_expired": "Questo link è scaduto.",
+      "auth_required": "Accedi per continuare.",
+      "email_unverified": "Conferma prima il tuo indirizzo e-mail.",
+      "network": "Impossibile raggiungere il server. Riprova.",
+      "unknown": "Qualcosa è andato storto. Riprova."
+    }
+  },
+  "pricing": {
+    "documentTitle": "Prezzi — Murmi",
+    "kicker": "Prezzi",
+    "title": "Paghi il tempo di discussione, non i posti",
+    "lead": "I partecipanti entrano sempre gratis, senza account. Gli organizzatori pagano il tempo di discussione con IA e le funzioni professionali di conduzione.",
+    "plansLabel": "Piani",
+    "interval": {
+      "label": "Periodo di fatturazione",
+      "month": "Mensile",
+      "year": "Annuale"
+    },
+    "recommended": "Consigliato",
+    "current": "Piano attuale",
+    "perMonth": "/ mese",
+    "forever": "nessuna carta richiesta",
+    "oneTime": "una tantum",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "allowanceOnce": "di tempo di discussione con IA, una volta",
+    "allowanceMonth": "di tempo di discussione con IA al mese",
+    "usageExplainer": "Il tempo di discussione si consuma mentre Murmi ascolta. Ogni stanza conta separatamente.",
+    "nonprofit": "Organizzazione no-profit, scuola o progetto di ricerca? Ottieni il 50% di sconto.",
+    "cta": {
+      "free": "Inizia gratis",
+      "host": "Ospita una sessione",
+      "choose": "Scegli {{plan}}",
+      "manage": "Gestisci piano",
+      "working": "Apertura del pagamento…"
+    },
+    "plans": {
+      "free": {
+        "name": "Free",
+        "who": "Prova Murmi in una sessione reale.",
+        "includes": "Incluso in ogni piano",
+        "features": [
+          "Sottotitoli dal vivo, schede delle affermazioni e voto anonimo",
+          "Gruppi di opinione e bozze di terreno comune",
+          "Report della sessione, conservato 48 ore",
+          "Partecipanti illimitati, senza account"
+        ]
+      },
+      "community": {
+        "name": "Community",
+        "who": "Facilitatori indipendenti e gruppi locali.",
+        "includes": "Tutto di Free, più",
+        "features": [
+          "Sessioni e report conservati 90 giorni",
+          "Esportazione del report in PDF",
+          "Modalità presentazione su grande schermo",
+          "Istruzioni personalizzate per il terreno comune"
+        ]
+      },
+      "pro": {
+        "name": "Pro",
+        "who": "Facilitatori professionisti e workshop condotti in più persone.",
+        "includes": "Tutto di Community, più",
+        "features": [
+          "Co-host con passaggio del microfono",
+          "Revisione della conduzione prima del voto",
+          "Esportazione di trascrizione, voti e dati",
+          "Analisi avanzata e conservazione illimitata"
+        ]
+      },
+      "organisation": {
+        "name": "Organisation",
+        "who": "Team, consigli e istituzioni con stanze in parallelo.",
+        "includes": "Tutto di Pro, più",
+        "features": [
+          "Stanze parallele con sintesi tra stanze",
+          "Spazio di lavoro del team con più organizzatori",
+          "Esportazione per la ricerca e registro di audit",
+          "Pagamento su fattura, accordo sul trattamento dati e supporto prioritario"
+        ]
+      }
+    },
+    "eventPass": {
+      "name": "Event Pass",
+      "allowance": "di tempo di discussione con IA, valido {{days}} giorni.",
+      "who": "Le funzioni Pro per un evento, senza abbonamento.",
+      "cta": "Acquista l'Event Pass"
+    },
+    "partner": {
+      "name": "Partner",
+      "price": "Contattaci",
+      "who": "Progetti di ricerca, protocolli su misura e funzioni sponsorizzate, con preventivo per progetto.",
+      "cta": "Contattaci",
+      "features": [
+        "Protocolli di workshop su misura",
+        "Sviluppo di funzioni sponsorizzate, pubblicate come open source",
+        "Supporto alla facilitazione in presenza o da remoto",
+        "Installazione e manutenzione in self-hosting",
+        "Accordi sul livello di servizio e gestione dei dati su misura",
+        "Tempo di discussione con IA a pacchetti, a prezzo concordato"
+      ]
+    },
+    "auth": {
+      "title": "Continua con {{plan}}",
+      "lead": "Registrati o accedi e conferma la tua e-mail. Poi ti portiamo direttamente al pagamento."
+    },
+    "compare": {
+      "title": "Confronta i piani",
+      "show": "Mostra tutte le funzioni",
+      "hide": "Nascondi le funzioni",
+      "feature": "Funzione",
+      "included": "Incluso",
+      "notIncluded": "Non incluso",
+      "groups": {
+        "core": "Discussione",
+        "hosting": "Conduzione ed esportazioni",
+        "teams": "Team e organizzazioni",
+        "analysis": "Qualità dell'analisi"
+      },
+      "rows": {
+        "discussionTime": "Tempo di discussione con IA",
+        "participants": "Partecipanti",
+        "captions": "Sottotitoli dal vivo, schede delle affermazioni, voto anonimo",
+        "opinionGroups": "Gruppi di opinione, bozze di terreno comune, report della sessione",
+        "uiLanguages": "Lingue dell'interfaccia (EN, DE, FR, IT, cinese tradizionale)",
+        "customCg": "Istruzioni personalizzate per il terreno comune",
+        "retention": "Conservazione di sessioni e report",
+        "history": "Account organizzatore e cronologia delle sessioni",
+        "pdfExport": "Esportazione del report (PDF)",
+        "dataExport": "Esportazione di trascrizione, voti e dati (TXT, JSON, CSV)",
+        "presenter": "Modalità grande schermo / presentazione",
+        "cohosts": "Co-host: il co-facilitatore gestisce turni e report, passaggio del microfono",
+        "review": "Revisione: approva o modifica le schede prima del voto",
+        "templates": "Modelli di sessione",
+        "branding": "Marchio Murmi sui report",
+        "workspace": "Spazio di lavoro del team con più organizzatori",
+        "parallelRooms": "Stanze parallele / sottogruppi con sintesi tra stanze",
+        "workshop": "Struttura del workshop: moduli, moduli di consenso",
+        "research": "Esportazione per la ricerca (compatibile con Polis) e registro di audit",
+        "invoice": "Accordo sul trattamento dei dati, pagamento su fattura / QR-fattura",
+        "support": "Supporto prioritario",
+        "standard": "Analisi standard",
+        "enhanced": "Analisi avanzata (conta doppio)",
+        "transcription": "Scelta del modello di trascrizione (es. per i dialetti)",
+        "byok": "Chiave o fornitore propri (Partner)"
+      },
+      "values": {
+        "unlimited": "Illimitato",
+        "unlimitedArchive": "Illimitato + archivio",
+        "hours": "{{count}} h",
+        "days": "{{count}} giorni",
+        "once": "{{amount}} una volta",
+        "perMonth": "{{amount}} / mese",
+        "branding_shown": "Visibile",
+        "branding_removed": "Rimosso",
+        "branding_own_logo": "Il tuo logo"
+      }
+    },
+    "faq": {
+      "title": "Domande",
+      "time": {
+        "q": "Che cosa conta come tempo di discussione?",
+        "a": "Il tempo scorre solo mentre il microfono di chi conduce registra, non quando una sessione è semplicemente aperta. Due stanze che registrano per un'ora usano due ore. Votare, consultare i risultati e leggere i report è gratuito. I crediti a pagamento si rinnovano ogni mese; il tempo non usato non si accumula."
+      },
+      "enhanced": {
+        "q": "Che cos'è l'analisi avanzata?",
+        "a": "Con Pro e Organisation puoi passare una sessione all'analisi avanzata, che usa un modello più potente per affermazioni e sintesi. Questi minuti contano doppio, così i minuti restano l'unica unità che vedi."
+      },
+      "parallel": {
+        "q": "Posso usare stanze in parallelo?",
+        "a": "Con Organisation puoi far lavorare sottogruppi in parallelo e riunirli in una sintesi tra stanze. Ogni stanza usa il proprio tempo di discussione."
+      },
+      "cancel": {
+        "q": "Come disdico?",
+        "a": "Disdici, passa a un piano superiore o inferiore in qualsiasi momento dal portale di fatturazione. Il piano resta attivo fino alla fine del periodo pagato. Non ci sono addebiti automatici per eccedenze: se il tempo finisce durante una sessione dal vivo, un breve periodo di tolleranza ti permette di concludere, poi l'elaborazione IA si mette in pausa mentre il voto continua."
+      },
+      "participants": {
+        "q": "I partecipanti pagano o hanno bisogno di un account?",
+        "a": "No. I partecipanti entrano sempre gratis con un codice, senza account, e non vedono mai prezzi, limiti o nomi dei piani. Il numero di partecipanti non è limitato."
+      },
+      "audio": {
+        "q": "Dove viene elaborato l'audio?",
+        "a": "Murmi usa l'API di OpenAI per trascrizione e analisi, quindi audio e trascrizioni sono elaborati da OpenAI, anche al di fuori della Svizzera e dello SEE. OpenAI non usa questi dati per addestrare i suoi modelli. Sessioni e report sono conservati per il periodo previsto dal tuo piano.",
+        "privacy": "Informativa sulla privacy",
+        "dpa": "Accordo sul trattamento dei dati"
+      }
+    },
+    "notes": {
+      "currency": "Prezzi in franchi svizzeri (CHF).",
+      "reset": "I crediti a pagamento si rinnovano ogni mese; il tempo non usato non si accumula. Nessun addebito automatico per eccedenze.",
+      "vat": "Prezzi IVA inclusa.",
+      "provisional": "I prezzi sono provvisori."
+    },
+    "errors": {
+      "load": "Impossibile caricare i piani. Ricarica la pagina.",
+      "billing_not_configured": "I pagamenti non sono disponibili su questo server.",
+      "payment_provider_error": "Il fornitore di pagamento non ha risposto. Riprova.",
+      "invalid_plan": "Questo piano non è disponibile.",
+      "no_billing_account": "Non c'è ancora un account di fatturazione. Scegli prima un piano a pagamento.",
+      "checkout_completed": "Questo pagamento è già stato effettuato. Ricarica la pagina.",
+      "auth_required": "Accedi per continuare.",
+      "email_unverified": "Conferma prima il tuo indirizzo e-mail.",
+      "network": "Impossibile raggiungere il server. Riprova.",
+      "unknown": "Qualcosa è andato storto. Riprova."
+    }
+  },
+  "dashboard": {
+    "yourPlan": "Il tuo piano",
+    "minutesLeft": "di tempo di discussione con IA rimanente",
+    "seePlans": "Vedi i piani",
+    "logout": "Esci"
   }
 }

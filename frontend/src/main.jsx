@@ -8,6 +8,9 @@ import HostDashboard from './components/host-dashboard'
 import NonprofitForm from './components/account/NonprofitForm'
 import { PartnerPage } from './components/account/PartnerContact'
 import AdminPage from './components/admin'
+import PricingPage from './components/pricing/PricingPage'
+import VerifyEmail from './components/account/VerifyEmail'
+import ResetPassword from './components/account/ResetPassword'
 import './index.css'
 import './i18n'
 import { initTheme } from './theme'
@@ -75,6 +78,15 @@ function Root() {
   }
   if (path === '/partner') {
     return <PartnerPage />
+  }
+  if (path === '/pricing') {
+    return <PricingPage />
+  }
+  if (path === '/verify') {
+    return <VerifyEmail />
+  }
+  if (path === '/reset') {
+    return <ResetPassword />
   }
   if (path === '/admin') {
     return <AdminPage />

@@ -1,0 +1,96 @@
+// Thin client for the organiser account and billing endpoints.
+// Every call resolves to { ok, status, data, code } and never throws.
+
+async function request(method, url, body) {
+  try {
+    const res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    const data = await res.json().catch(() => ({}))
+    const detail = data && typeof data.detail === 'object' ? data.detail : null
+    return { ok: res.ok, status: res.status, data, detail, code: res.ok ? null : detail?.code || 'unknown' }
+  } catch {
+    return { ok: false, status: 0, data: null, detail: null, code: 'network' }
+  }
+}
+
+const get = (url) => request('GET', url)
+const post = (url, body = {}) => request('POST', url, body)
+
+export async function fetchMe() {
+  const res = await get('/api/auth/me')
+  // Unknown (offline / old server): treat as billing off so hosting is never blocked here;
+  // the server still enforces sign-in when billing is on.
+  if (!res.ok || !res.data) return { authenticated: false, billingMode: 'unknown' }
+  return res.data
+}
+
+export const fetchPlans = () => get('/api/plans')
+export const fetchBillingConfig = () => get('/api/billing/config')
+
+export const signup = (email, password, turnstileToken) =>
+  post('/api/auth/signup', { email, password, turnstileToken: turnstileToken || null })
+export const login = (email, password) => post('/api/auth/login', { email, password })
+export const logout = () => post('/api/auth/logout')
+export const verifyEmail = (token) => post('/api/auth/verify', { token })
+export const resendVerification = () => post('/api/auth/resend-verification')
+export const forgotPassword = (email) => post('/api/auth/forgot', { email })
+export const resetPassword = (token, password) => post('/api/auth/reset', { token, password })
+
+export const startCheckout = (plan, returnTo) => post('/api/billing/checkout', { plan, returnTo })
+export const openPortal = (returnTo) => post('/api/billing/portal', { returnTo })
+
+/** Send the browser to Stripe Checkout, or to the portal when a subscription already exists. */
+export async function goToCheckout(plan, returnTo = '/dashboard') {
+  const res = await startCheckout(plan, returnTo)
+  if (res.ok && res.data?.url) {
+    window.location.assign(res.data.url)
+    return res
+  }
+  if (res.status === 409 && res.detail?.code === 'use_portal' && res.detail.portalUrl) {
+    window.location.assign(res.detail.portalUrl)
+    return { ...res, ok: true }
+  }
+  return res
+}
+
+export async function goToPortal(returnTo = '/pricing') {
+  const res = await openPortal(returnTo)
+  if (res.ok && res.data?.url) window.location.assign(res.data.url)
+  return res
+}
+
+// A paid plan chosen while signed out: kept for this tab until sign-in completes.
+const PENDING_PLAN_KEY = 'murmi.pendingPlan'
+export const CHECKOUT_PLANS = ['community', 'pro', 'organisation', 'event_pass']
+
+export function setPendingPlan(plan) {
+  try {
+    if (plan) sessionStorage.setItem(PENDING_PLAN_KEY, plan)
+    else sessionStorage.removeItem(PENDING_PLAN_KEY)
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function getPendingPlan() {
+  try {
+    const plan = sessionStorage.getItem(PENDING_PLAN_KEY)
+    return CHECKOUT_PLANS.includes(plan) ? plan : null
+  } catch {
+    return null
+  }
+}
+
+/** Account error codes → i18n keys under `auth.errors` (keys avoid the word for link secrets). */
+const ERROR_KEYS = {
+  invalid_token: 'link_invalid',
+  token_expired: 'link_expired',
+}
+
+export function authErrorKey(code) {
+  return `auth.errors.${ERROR_KEYS[code] || code || 'unknown'}`
+}

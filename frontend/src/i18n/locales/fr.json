@@ -568,73 +568,15 @@
     }
   },
   "plans": {
-    "authLead": "Créez un compte d’hôte pour ouvrir votre tableau de bord. Les personnes qui rejoignent avec un code n’en ont pas besoin.",
-    "planLead": "Choisissez un forfait pour animer. Rien n’est facturé tant que Stripe n’est pas connecté.",
-    "dashboardTitle": "Tableau de bord",
-    "choosePlan": "Choisir un forfait",
-    "sessionLead": "Votre forfait est actif. Lancez une session quand le groupe est prêt.",
-    "yourPlan": "Votre forfait",
-    "newSession": "Nouvelle session",
-    "logout": "Se déconnecter",
-    "daysUnit": "jours",
-    "tokensUnit": "jetons",
-    "lockedPanel": "Choisissez un forfait pour utiliser cette section.",
-    "noPlanYet": "Aucun forfait",
-    "tabs": {
-      "overview": "Aperçu",
-      "sessions": "Sessions",
-      "plans": "Forfaits"
-    },
-    "checking": "Vérification du compte hôte…",
-    "account": "Compte hôte",
-    "signup": "Créer un compte",
-    "login": "Se connecter",
-    "email": "E-mail",
-    "password": "Mot de passe",
-    "showPassword": "Afficher le mot de passe",
-    "hidePassword": "Masquer le mot de passe",
-    "notCharged": "Les prix concernent la facturation à venir. Choisir un forfait ne vous débite pas aujourd’hui.",
-    "free": "Gratuit",
-    "priceMonth": "${{price}} / mois",
-    "perMonth": "/ mois",
-    "allowance": "{{days}} jours · {{tokens}} jetons",
-    "eyebrowTrial": "Évaluation",
-    "eyebrowCircle": "Pour les équipes",
-    "eyebrowCommons": "Plateforme complète",
-    "choose": "Choisir {{name}}",
-    "renew": "Renouveler {{name}}",
-    "current": "Forfait actuel",
-    "trialUsed": "Essai déjà utilisé",
-    "working": "En cours…",
     "changePlan": "Changer de forfait",
-    "usage": "{{plan}} · {{days}} jours · {{used}} / {{limit}} jetons",
+    "usage": "{{plan}} · {{minutes}} min restantes",
     "roomFull": "Cette salle est pleine.",
     "sessionMissing": "Cette session est introuvable.",
-    "summaryTrial": "Toutes les fonctions, pour une période d’évaluation.",
-    "summaryCircle": "Une salle de travail pour un seul hôte.",
-    "summaryCommons": "Aucune limite de salle, avec cinq hôtes.",
-    "peopleLabel": "Personnes",
-    "hostsLabel": "Hôtes",
-    "unlimited": "Illimité",
-    "benefits": {
-      "tokens": "{{days}} jours ou {{tokens}} jetons, selon ce qui arrive en premier",
-      "people": "Jusqu’à {{count}} personnes dans la salle",
-      "peopleUnlimited": "Nombre de personnes illimité dans la salle",
-      "hosts_one": "Jusqu’à {{count}} hôte",
-      "hosts_other": "Jusqu’à {{count}} hôtes",
-      "commonGround": "Terrain d’entente par IA, y compris les brouillons de politique",
-      "repeatAi": "Tensions renouvelables et rapport régénérable",
-      "export": "Exporter les résultats en PDF, CSV ou JSON",
-      "publicReport": "Page de résultats publique",
-      "votingLong": "Le vote peut rester ouvert jusqu’à 30 jours",
-      "coreRoom": "Transcription en direct, affirmations et vote anonyme",
-      "onePass": "Un passage sur les tensions et un rapport de session",
-      "votingShort": "Le vote peut rester ouvert jusqu’à 3 jours"
-    },
     "limits": {
-      "period_ended": "Cette période de forfait est terminée.",
-      "tokens_exhausted": "La limite de jetons de ce forfait est atteinte.",
-      "no_plan": "Choisissez un forfait avant d’animer."
+      "allowance_exhausted": "Votre temps de discussion est épuisé.",
+      "email_unverified": "Confirmez votre e-mail pour utiliser les fonctions IA.",
+      "no_owner": "Les fonctions IA ne sont pas disponibles dans cette session.",
+      "generic": "Les fonctions IA sont en pause pour cette session."
     },
     "locked": {
       "common_ground": "Le terrain d’entente par IA est dans le forfait {{plan}}.",
@@ -644,23 +586,6 @@
       "host_seats": "Des hôtes supplémentaires sont dans le forfait {{plan}}.",
       "voting_lifetime": "Une fenêtre de vote plus longue est dans le forfait {{plan}}.",
       "feature": "Ceci est dans le forfait {{plan}}."
-    },
-    "errors": {
-      "invalid_email": "Saisissez une adresse e-mail valide.",
-      "weak_password": "Utilisez au moins 8 caractères.",
-      "email_taken": "Cet e-mail a déjà un compte hôte.",
-      "invalid_credentials": "E-mail ou mot de passe incorrect.",
-      "trial_used": "L’essai ne peut être lancé qu’une fois.",
-      "unknown_plan": "Ce forfait n’est pas disponible.",
-      "auth_required": "Connectez-vous pour animer une session.",
-      "auth_failed": "Connexion impossible. Réessayez.",
-      "activate_failed": "Impossible de démarrer ce forfait.",
-      "load": "Impossible de charger les forfaits.",
-      "network": "Serveur injoignable.",
-      "period_ended": "Cette période est terminée. Renouvelez pour animer à nouveau.",
-      "tokens_exhausted": "La limite de jetons est atteinte. Renouvelez ou changez de forfait.",
-      "no_plan": "Choisissez un forfait avant d’animer.",
-      "create": "Impossible de créer la session."
     }
   },
   "nonprofit": {
@@ -757,5 +682,279 @@
       "failed": "Cela n'a pas fonctionné. Vérifiez les informations et réessayez.",
       "network": "Le serveur est injoignable. Réessayez."
     }
+  },
+  "nav": {
+    "label": "Navigation principale",
+    "home": "Accueil",
+    "about": "À propos",
+    "pricing": "Tarifs",
+    "host": "Animer une session"
+  },
+  "home": {
+    "pricingLine": "Commencez gratuitement. Évoluez au rythme de vos conversations."
+  },
+  "host": {
+    "authLead": "Créez un compte organisateur gratuit pour animer une session. Les personnes qui rejoignent avec un code n'en ont jamais besoin.",
+    "createLead": "Préparez la salle, puis partagez le code. Toute personne qui a le code peut rejoindre.",
+    "checking": "Vérification de votre compte…",
+    "signedInAs": "Connecté·e en tant que {{email}}.",
+    "dashboard": "Votre compte"
+  },
+  "auth": {
+    "switchLabel": "Compte organisateur",
+    "signup": "Créer un compte",
+    "login": "Se connecter",
+    "email": "E-mail",
+    "password": "Mot de passe",
+    "newPassword": "Nouveau mot de passe",
+    "passwordHint": "Au moins 8 caractères.",
+    "showPassword": "Afficher le mot de passe",
+    "hidePassword": "Masquer le mot de passe",
+    "forgotLink": "Mot de passe oublié ?",
+    "forgotTitle": "Réinitialiser votre mot de passe",
+    "forgotLead": "Saisissez votre e-mail : nous vous enverrons un lien pour choisir un nouveau mot de passe.",
+    "forgotSubmit": "Envoyer le lien",
+    "forgotSent": "Si un compte existe pour cet e-mail, un lien est en route. Consultez votre boîte de réception.",
+    "backToLogin": "Retour à la connexion",
+    "working": "Un instant…",
+    "checkEmailTitle": "Consultez vos e-mails",
+    "checkEmailBody": "Nous avons envoyé un lien de confirmation à {{email}}. Ouvrez-le pour commencer. Cette fenêtre continuera d'elle-même une fois la confirmation faite.",
+    "resend": "Renvoyer l'e-mail",
+    "resent": "Renvoyé. Vérifiez votre boîte de réception et vos spams.",
+    "checkAgain": "J'ai confirmé mon e-mail",
+    "notYet": "Pas encore confirmé. Ouvrez d'abord le lien dans l'e-mail.",
+    "useOther": "Utiliser une autre adresse",
+    "verifying": "Confirmation de votre e-mail…",
+    "verified": "E-mail confirmé. Redirection vers l'animation…",
+    "verifyFailedTitle": "Ce lien n'a pas fonctionné",
+    "verifyFailedHelp": "Connectez-vous et choisissez « Renvoyer l'e-mail » pour recevoir un nouveau lien.",
+    "backToHosting": "Animer une session",
+    "resetTitle": "Choisir un nouveau mot de passe",
+    "resetLead": "Saisissez un nouveau mot de passe pour votre compte organisateur.",
+    "resetSubmit": "Enregistrer",
+    "resetDoneTitle": "Mot de passe modifié",
+    "resetDone": "Vous êtes connecté·e avec votre nouveau mot de passe.",
+    "errors": {
+      "invalid_email": "Saisissez une adresse e-mail valide.",
+      "weak_password": "Utilisez au moins 8 caractères.",
+      "password_too_long": "Ce mot de passe est trop long.",
+      "email_taken": "Un compte existe déjà pour cet e-mail. Connectez-vous.",
+      "invalid_credentials": "E-mail ou mot de passe incorrect.",
+      "captcha_failed": "La vérification de sécurité a échoué. Réessayez.",
+      "signup_throttled": "Trop d'inscriptions depuis ce réseau aujourd'hui. Réessayez plus tard.",
+      "too_many_attempts": "Trop de tentatives. Attendez quelques minutes et réessayez.",
+      "too_many_requests": "Trop de demandes. Patientez un peu et réessayez.",
+      "link_invalid": "Ce lien n'est pas valide ou a déjà été utilisé.",
+      "link_expired": "Ce lien a expiré.",
+      "auth_required": "Connectez-vous pour continuer.",
+      "email_unverified": "Confirmez d'abord votre adresse e-mail.",
+      "network": "Impossible de joindre le serveur. Réessayez.",
+      "unknown": "Une erreur s'est produite. Réessayez."
+    }
+  },
+  "pricing": {
+    "documentTitle": "Tarifs — Murmi",
+    "kicker": "Tarifs",
+    "title": "Payez le temps de discussion, pas les places",
+    "lead": "Les participant·es rejoignent toujours gratuitement, sans compte. Les organisateurs paient le temps de discussion assisté par IA et les fonctions d'animation professionnelles.",
+    "plansLabel": "Forfaits",
+    "interval": {
+      "label": "Période de facturation",
+      "month": "Mensuel",
+      "year": "Annuel"
+    },
+    "recommended": "Recommandé",
+    "current": "Forfait actuel",
+    "perMonth": "/ mois",
+    "forever": "sans carte",
+    "oneTime": "paiement unique",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "allowanceOnce": "de temps de discussion assisté par IA, une fois",
+    "allowanceMonth": "de temps de discussion assisté par IA par mois",
+    "usageExplainer": "Le temps de discussion est décompté pendant que Murmi écoute. Chaque salle compte séparément.",
+    "nonprofit": "Association, école ou projet de recherche ? Obtenez 50 % de réduction.",
+    "cta": {
+      "free": "Commencer gratuitement",
+      "host": "Animer une session",
+      "choose": "Choisir {{plan}}",
+      "manage": "Gérer le forfait",
+      "working": "Ouverture du paiement…"
+    },
+    "plans": {
+      "free": {
+        "name": "Free",
+        "who": "Essayer Murmi lors d'une vraie session.",
+        "includes": "Inclus dans chaque forfait",
+        "features": [
+          "Sous-titres en direct, cartes d'affirmations et vote anonyme",
+          "Groupes d'opinion et propositions de terrain d'entente",
+          "Rapport de session, conservé 48 heures",
+          "Participant·es illimité·es, sans compte"
+        ]
+      },
+      "community": {
+        "name": "Community",
+        "who": "Facilitateurs indépendants et groupes locaux.",
+        "includes": "Tout Free, plus",
+        "features": [
+          "Sessions et rapports conservés 90 jours",
+          "Export du rapport en PDF",
+          "Mode présentation grand écran",
+          "Instructions personnalisées pour le terrain d'entente"
+        ]
+      },
+      "pro": {
+        "name": "Pro",
+        "who": "Facilitateurs professionnels et ateliers co-animés.",
+        "includes": "Tout Community, plus",
+        "features": [
+          "Co-animateurs avec passage du micro",
+          "Relecture par l'animation avant le vote",
+          "Export de la transcription, des votes et des données",
+          "Analyse avancée et conservation illimitée"
+        ]
+      },
+      "organisation": {
+        "name": "Organisation",
+        "who": "Équipes, conseils et institutions avec des salles en parallèle.",
+        "includes": "Tout Pro, plus",
+        "features": [
+          "Salles parallèles avec synthèse entre salles",
+          "Espace d'équipe avec plusieurs comptes organisateurs",
+          "Export de recherche et journal d'audit",
+          "Paiement sur facture, contrat de sous-traitance et support prioritaire"
+        ]
+      }
+    },
+    "eventPass": {
+      "name": "Event Pass",
+      "allowance": "de temps de discussion assisté par IA, valable {{days}} jours.",
+      "who": "Les fonctions Pro pour un événement, sans abonnement.",
+      "cta": "Acheter l'Event Pass"
+    },
+    "partner": {
+      "name": "Partner",
+      "price": "Nous contacter",
+      "who": "Projets de recherche, protocoles sur mesure et fonctions sponsorisées, sur devis.",
+      "cta": "Nous contacter",
+      "features": [
+        "Protocoles d'atelier sur mesure",
+        "Développement de fonctions sponsorisées, publiées en open source",
+        "Soutien à la facilitation sur place ou à distance",
+        "Installation et maintenance en auto-hébergement",
+        "Accords de niveau de service et traitement des données sur mesure",
+        "Temps de discussion assisté par IA en lot, à tarif négocié"
+      ]
+    },
+    "auth": {
+      "title": "Continuer avec {{plan}}",
+      "lead": "Inscrivez-vous ou connectez-vous, puis confirmez votre e-mail. Nous vous menons ensuite directement au paiement."
+    },
+    "compare": {
+      "title": "Comparer les forfaits",
+      "show": "Afficher toutes les fonctions",
+      "hide": "Masquer les fonctions",
+      "feature": "Fonction",
+      "included": "Inclus",
+      "notIncluded": "Non inclus",
+      "groups": {
+        "core": "Discussion",
+        "hosting": "Animation et exports",
+        "teams": "Équipes et organisations",
+        "analysis": "Qualité d'analyse"
+      },
+      "rows": {
+        "discussionTime": "Temps de discussion assisté par IA",
+        "participants": "Participant·es",
+        "captions": "Sous-titres en direct, cartes d'affirmations, vote anonyme",
+        "opinionGroups": "Groupes d'opinion, propositions de terrain d'entente, rapport de session",
+        "uiLanguages": "Langues de l'interface (EN, DE, FR, IT, chinois traditionnel)",
+        "customCg": "Instructions personnalisées pour le terrain d'entente",
+        "retention": "Conservation des sessions et rapports",
+        "history": "Compte organisateur et historique des sessions",
+        "pdfExport": "Export du rapport (PDF)",
+        "dataExport": "Export de la transcription, des votes et des données (TXT, JSON, CSV)",
+        "presenter": "Mode grand écran / présentation",
+        "cohosts": "Co-animateurs : pilotage des tours et des rapports, passage du micro",
+        "review": "Relecture : approuver ou modifier les cartes avant le vote",
+        "templates": "Modèles de session",
+        "branding": "Marque Murmi sur les rapports",
+        "workspace": "Espace d'équipe avec plusieurs comptes organisateurs",
+        "parallelRooms": "Salles parallèles / sous-groupes avec synthèse entre salles",
+        "workshop": "Structure d'atelier : modules, formulaires de consentement",
+        "research": "Export de recherche (compatible Polis) et journal d'audit",
+        "invoice": "Contrat de sous-traitance, paiement sur facture / QR-facture",
+        "support": "Support prioritaire",
+        "standard": "Analyse standard",
+        "enhanced": "Analyse avancée (compte double)",
+        "transcription": "Choix du modèle de transcription (p. ex. pour les dialectes)",
+        "byok": "Votre propre clé ou fournisseur (Partner)"
+      },
+      "values": {
+        "unlimited": "Illimité",
+        "unlimitedArchive": "Illimité + archive",
+        "hours": "{{count}} h",
+        "days": "{{count}} jours",
+        "once": "{{amount}} une fois",
+        "perMonth": "{{amount}} / mois",
+        "branding_shown": "Visible",
+        "branding_removed": "Retirée",
+        "branding_own_logo": "Votre logo"
+      }
+    },
+    "faq": {
+      "title": "Questions",
+      "time": {
+        "q": "Qu'est-ce qui compte comme temps de discussion ?",
+        "a": "Le compteur tourne seulement pendant que le micro de l'animation enregistre, pas lorsqu'une session est simplement ouverte. Deux salles qui enregistrent pendant une heure utilisent deux heures. Voter, parcourir les résultats et lire les rapports est gratuit. Les crédits payants se renouvellent chaque mois ; le temps non utilisé n'est pas reporté."
+      },
+      "enhanced": {
+        "q": "Qu'est-ce que l'analyse avancée ?",
+        "a": "Avec Pro et Organisation, vous pouvez passer une session en analyse avancée, qui utilise un modèle plus puissant pour les affirmations et la synthèse. Ces minutes comptent double, pour que les minutes restent la seule unité affichée."
+      },
+      "parallel": {
+        "q": "Puis-je animer des salles en parallèle ?",
+        "a": "Organisation permet de faire tourner des sous-groupes côte à côte et de les réunir dans une synthèse entre salles. Chaque salle utilise son propre temps de discussion."
+      },
+      "cancel": {
+        "q": "Comment résilier ?",
+        "a": "Résiliez, montez ou descendez de forfait à tout moment dans le portail de facturation. Votre forfait reste actif jusqu'à la fin de la période payée. Aucun dépassement n'est facturé automatiquement : si votre temps s'épuise pendant une session en direct, un court délai de grâce vous permet de terminer, puis le traitement IA se met en pause tandis que le vote continue."
+      },
+      "participants": {
+        "q": "Les participant·es paient-ils ou ont-ils besoin d'un compte ?",
+        "a": "Non. Les participant·es rejoignent toujours gratuitement avec un code, sans compte, et ne voient jamais de prix, de limites ni de noms de forfaits. Le nombre de participant·es n'est pas limité."
+      },
+      "audio": {
+        "q": "Où l'audio est-il traité ?",
+        "a": "Murmi utilise l'API d'OpenAI pour la transcription et l'analyse : l'audio et les transcriptions sont donc traités par OpenAI, y compris hors de Suisse et de l'EEE. OpenAI n'utilise pas ces données pour entraîner ses modèles. Les sessions et rapports sont conservés selon la durée prévue par votre forfait.",
+        "privacy": "Politique de confidentialité",
+        "dpa": "Contrat de sous-traitance"
+      }
+    },
+    "notes": {
+      "currency": "Prix en francs suisses (CHF).",
+      "reset": "Les crédits payants se renouvellent chaque mois ; le temps non utilisé n'est pas reporté. Aucun dépassement facturé automatiquement.",
+      "vat": "Prix TVA incluse.",
+      "provisional": "Les prix sont provisoires."
+    },
+    "errors": {
+      "load": "Impossible de charger les forfaits. Actualisez la page.",
+      "billing_not_configured": "Les paiements ne sont pas disponibles sur ce serveur.",
+      "payment_provider_error": "Le prestataire de paiement n'a pas répondu. Réessayez.",
+      "invalid_plan": "Ce forfait n'est pas disponible.",
+      "no_billing_account": "Il n'y a pas encore de compte de facturation. Choisissez d'abord un forfait payant.",
+      "checkout_completed": "Ce paiement a déjà été effectué. Actualisez la page.",
+      "auth_required": "Connectez-vous pour continuer.",
+      "email_unverified": "Confirmez d'abord votre adresse e-mail.",
+      "network": "Impossible de joindre le serveur. Réessayez.",
+      "unknown": "Une erreur s'est produite. Réessayez."
+    }
+  },
+  "dashboard": {
+    "yourPlan": "Votre forfait",
+    "minutesLeft": "de temps de discussion assisté par IA restant",
+    "seePlans": "Voir les forfaits",
+    "logout": "Se déconnecter"
   }
 }

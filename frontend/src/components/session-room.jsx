@@ -25,13 +25,19 @@ import { createRoomSocket } from '../utils/room-socket'
 import CommonGroundPopup from './common-ground-popup'
 import { DEFAULT_CG_MODE, DEFAULT_CG_INSTRUCTIONS } from '../constants/common-ground-mode'
 import { getReportCopy } from './final-report/report-copy'
-import PlanPicker, { formatTokens } from './plan-picker'
 
 const noop = () => {}
 
 const REALTIME_SAMPLE_RATE = 24000
 const AUDIO_BUFFER_SIZE = 4096
 const AUTO_APPROVE_MS = 5000
+// plan_limit codes that stop AI for the session (shown to the billing owner only).
+const PLAN_BLOCK_CODES = ['allowance_exhausted', 'email_unverified', 'no_owner', 'daily_cap', 'past_due']
+
+// Upgrading never interrupts a live room: plans open in a new tab.
+function openPricing() {
+  window.open('/pricing', '_blank', 'noopener')
+}
 
 function resampleBuffer(buffer, inputRate, outputRate) {
   if (inputRate === outputRate) return buffer
@@ -97,7 +103,6 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   const [recording, setRecording] = useState(false)
   const [isHost, setIsHost] = useState(false)
   const [hostPlan, setHostPlan] = useState(null)
-  const [showPlans, setShowPlans] = useState(false)
   const [roomError, setRoomError] = useState(null)
   const [isRecorder, setIsRecorder] = useState(false)
   const [view, setView] = useState('record')
@@ -353,7 +358,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           break
         }
         case 'plan_limit':
-          if (msg.code === 'tokens_exhausted' || msg.code === 'period_ended' || msg.code === 'no_plan') {
+          if (PLAN_BLOCK_CODES.includes(msg.code)) {
             setHostPlan((prev) => (prev ? { ...prev, accessBlock: msg.code } : prev))
             setRecording(false)
             recordingRef.current = false
@@ -1077,22 +1082,20 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
                 type="button"
                 className="plan-usage"
                 data-testid="plan-usage"
-                onClick={() => hostPlan.billingOwner && setShowPlans(true)}
+                onClick={() => hostPlan.billingOwner && openPricing()}
                 disabled={!hostPlan.billingOwner}
               >
                 {t('plans.usage', {
                   plan: hostPlan.planName,
-                  days: hostPlan.daysLeft ?? 0,
-                  used: formatTokens(hostPlan.tokensUsed),
-                  limit: formatTokens(hostPlan.tokensLimit),
+                  minutes: hostPlan.minutesLeft ?? 0,
                 })}
               </button>
             )}
             {isHost && planBlocked && (
               <span className="plan-limit-note" data-testid="plan-limit-note">
-                {t(`plans.limits.${hostPlan?.accessBlock || 'no_plan'}`)}
+                {t(`plans.limits.${hostPlan?.accessBlock}`, { defaultValue: t('plans.limits.generic') })}
                 {hostPlan?.billingOwner && (
-                  <button type="button" className="link-btn" onClick={() => setShowPlans(true)} data-testid="plan-upgrade">
+                  <button type="button" className="link-btn" onClick={openPricing} data-testid="plan-upgrade">
                     {t('plans.changePlan')}
                   </button>
                 )}
@@ -1408,28 +1411,6 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           commonGroundLocked={commonGroundLocked}
           maxVotingLifetimeHours={hostPlan?.maxVotingLifetimeHours}
         />
-      )}
-
-      {showPlans && (
-        <div className="modal-backdrop" onClick={() => setShowPlans(false)} data-testid="room-plan-modal">
-          <div className="modal auth-modal host plans" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <button type="button" className="auth-modal-close" onClick={() => setShowPlans(false)} aria-label={t('common.close')}>×</button>
-            <div className="auth-modal-body">
-              <h2 className="auth-modal-title">{t('plans.changePlan')}</h2>
-              <PlanPicker
-                account={hostPlan}
-                onActivated={(next) => {
-                  setHostPlan((prev) => ({
-                    ...next,
-                    billingOwner: true,
-                    recommendationsUsed: prev?.recommendationsUsed || 0,
-                  }))
-                  setShowPlans(false)
-                }}
-              />
-            </div>
-          </div>
-        </div>
       )}
 
       {confirm && (

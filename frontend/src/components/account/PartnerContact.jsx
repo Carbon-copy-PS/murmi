@@ -1,23 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { loadTurnstile, preconnectTurnstile } from '../../utils/turnstile'
 
 const INTERESTS = ['protocol', 'sponsored_feature', 'facilitation', 'self_hosting', 'sla', 'ai_hours']
-const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-
-function loadTurnstile() {
-  if (window.turnstile) return Promise.resolve(window.turnstile)
-  return new Promise((resolve, reject) => {
-    let script = document.querySelector(`script[src="${TURNSTILE_SRC}"]`)
-    if (!script) {
-      script = document.createElement('script')
-      script.src = TURNSTILE_SRC
-      script.async = true
-      document.head.appendChild(script)
-    }
-    script.addEventListener('load', () => resolve(window.turnstile))
-    script.addEventListener('error', reject)
-  })
-}
 
 // Used on its own at /partner and later embedded by the pricing page.
 export default function PartnerContact({ defaultInterest = 'protocol' }) {
@@ -48,6 +33,7 @@ export default function PartnerContact({ defaultInterest = 'protocol' }) {
   useEffect(() => {
     if (!siteKey || !widgetBox.current) return undefined
     let cancelled = false
+    preconnectTurnstile()
     loadTurnstile()
       .then((turnstile) => {
         if (cancelled || !turnstile || !widgetBox.current) return
