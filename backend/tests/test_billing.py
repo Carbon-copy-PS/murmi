@@ -14,10 +14,7 @@ from backend.app import mailer
 from backend.app.accounts import Subscription, accounts
 from backend.app.entitlements import set_account_state_provider
 from backend.app.main import app, sessions
-from backend.app.plans import (
-    audio_tokens_for_seconds,
-    pcm16_seconds,
-)
+from backend.app.plans import pcm16_seconds
 
 
 def _recv_type(ws, wanted, limit=12):
@@ -30,8 +27,7 @@ def _recv_type(ws, wanted, limit=12):
 
 
 class PlanLimitTests(unittest.TestCase):
-    def test_audio_minute_is_1200_tokens(self):
-        self.assertEqual(audio_tokens_for_seconds(60), 1200)
+    def test_one_second_of_pcm16(self):
         pcm = b"\x00\x00" * 24000
         self.assertEqual(pcm16_seconds(pcm), 1.0)
 

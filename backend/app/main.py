@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import os
 import time
 import uuid
@@ -33,7 +34,8 @@ from .reporting import (
 from .accounts import accounts
 from .billing import allows_feature
 from .entitlements import billing_enabled, session_entitlements, set_account_state_provider
-from .plans import PUBLIC_PLAN_ORDER, get_plan, plan_public
+from .metering import DebitResult, ledger
+from .plans import PUBLIC_PLAN_ORDER, get_plan, pcm16_seconds, plan_public
 from .routes_billing import cookie_host_id, router as billing_router
 
 load_dotenv()
@@ -44,6 +46,8 @@ sessions = SessionManager(ttl_seconds=None)
 transcription = TranscriptionService()
 analysis = AnalysisService()
 
+METERING_FLUSH_SECONDS = 15
+BILLING_STATE_INTERVAL_SECONDS = 15
 SESSION_PURGE_INTERVAL_SECONDS = float(os.environ.get("SESSION_PURGE_INTERVAL_MINUTES", "15")) * 60
 REPORT_NARRATIVE_TIMEOUT_SECONDS = float(
     os.environ.get("REPORT_NARRATIVE_TIMEOUT_SECONDS", "45")
@@ -70,14 +74,25 @@ def _cookie_host_id(cookies) -> str | None:
     return cookie_host_id(cookies)
 
 
+_HARD_AI_BLOCKS = ("email_unverified", "no_owner")
+
+
 def ai_block(session) -> str | None:
-    """None when the session's billing owner may use AI now, else the block reason."""
+    """Account-level block for unmetered AI work (synthesis, analysis): an unverified
+    owner or no owner. Discussion time is enforced per stream by the metering ledger,
+    so an exhausted allowance never blocks synthesis."""
     if session is None:
         return None
     ent = session_entitlements(session, datetime.now(timezone.utc))
-    if ent.ai_allowed:
-        return None
-    return ent.block_reason or "allowance_exhausted"
+    if ent.block_reason in _HARD_AI_BLOCKS:
+        return ent.block_reason
+    return None
+
+
+def _is_billing_owner(session_id: str, participant_id: str) -> bool:
+    session = sessions.get(session_id)
+    participant = session.participants.get(participant_id) if session else None
+    return bool(participant is not None and getattr(participant, "billing_owner", False))
 
 
 def _billing_owner_participants(session) -> list:
@@ -111,7 +126,18 @@ async def push_plan_usage(session_id: str, force: bool = False) -> None:
             pass
 
 
-async def reject_feature(websocket: WebSocket, feature: str) -> None:
+async def send_to_billing_owner(session, payload: dict) -> None:
+    for participant in _billing_owner_participants(session):
+        try:
+            await participant.websocket.send_json(payload)
+        except Exception:
+            pass
+
+
+async def reject_feature(websocket: WebSocket, feature: str, *, owner: bool) -> None:
+    """`feature_locked` is billing UI: only the session's billing owner receives it."""
+    if not owner:
+        return
     try:
         await websocket.send_json({
             "type": "plan_limit",
@@ -129,28 +155,161 @@ async def notify_plan_limit(session_id: str, code: str, feature: str | None = No
     payload = {"type": "plan_limit", "code": code}
     if feature:
         payload["feature"] = feature
+    await send_to_billing_owner(session, payload)
+    await push_plan_usage(session_id, force=True)
+
+
+async def record_llm_usage(session_id: str, usages) -> None:
+    """Telemetry only: LLM calls are unmetered (usage_events source="unmetered")."""
+    session = sessions.get(session_id)
+    if session is not None:
+        ledger.record_llm_usage(session.owner_host_id, session_id, usages)
+
+
+# --- Metering ------------------------------------------------------------------
+# session_id -> (recorder participant_id, stream_id). One live stream per session.
+recording_streams: dict[str, tuple[str, str]] = {}
+_billing_state_sent_at: dict[str, float] = {}
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+async def flush_ledger() -> None:
+    try:
+        await ledger.flush(db)
+    except Exception as exc:
+        print(f"Metering flush error: {exc}")
+
+
+async def metering_flush_loop():
+    while True:
+        await asyncio.sleep(METERING_FLUSH_SECONDS)
+        await flush_ledger()
+
+
+async def end_recording_stream(
+    session_id: str, participant_id: str | None = None, flush: bool = True
+) -> None:
+    """Idempotent. Ends the session's live stream (only `participant_id`'s, if given)."""
+    entry = recording_streams.get(session_id)
+    if not entry or (participant_id is not None and entry[0] != participant_id):
+        return
+    recording_streams.pop(session_id, None)
+    _billing_state_sent_at.pop(entry[1], None)
+    ledger.end_stream(entry[1])
+    if flush:
+        await flush_ledger()
+
+
+async def begin_recording_stream(session_id: str, participant_id: str) -> str | None:
+    """None when `participant_id` may stream audio now, else the refusal reason."""
+    session = sessions.get(session_id)
+    if session is None:
+        return "no_owner"
+    entry = recording_streams.get(session_id)
+    if entry and entry[0] == participant_id and (ledger.has_stream(entry[1]) or not billing_enabled()):
+        return None
+    if entry:
+        await end_recording_stream(session_id)
+    stream_id = f"{session_id}:{participant_id}:{int(time.time() * 1000)}"
+    reason = ledger.start_stream(
+        session_id,
+        stream_id,
+        session.owner_host_id,
+        source=session.entitlement_source or "plan",
+        quality=session.analysis_quality or "standard",
+        now=_utcnow(),
+    )
+    if reason:
+        return reason
+    recording_streams[session_id] = (participant_id, stream_id)
+    await set_ai_paused(session_id, False)
+    return None
+
+
+async def set_ai_paused(session_id: str, paused: bool) -> None:
+    """Co-hosts (hosts who are not the billing owner) only learn that AI paused/resumed."""
+    session = sessions.get(session_id)
+    if session is None or session.ai_paused == paused:
+        return
+    session.ai_paused = paused
+    await _safe_db(db.update_ai_paused(session_id, paused))
+    payload = {"type": "ai_status", "paused": paused}
     for pid, participant in list(session.participants.items()):
-        if not sessions.is_host(session_id, pid):
+        if getattr(participant, "billing_owner", False) or not sessions.is_host(session_id, pid):
             continue
         try:
             await participant.websocket.send_json(payload)
         except Exception:
             pass
-    await push_plan_usage(session_id, force=True)
 
 
-async def charge_llm(session_id: str, usages) -> None:
-    """No-op: v1 token metering is gone. Minute metering arrives with the ledger (Task 5)."""
-    return None
-
-
-async def stop_for_plan_limit(session_id: str, code: str) -> None:
+async def tell_requester_ai_unavailable(session_id: str, participant_id: str) -> None:
+    """A host who is not the billing owner gets the neutral status, never the reason."""
+    if _is_billing_owner(session_id, participant_id):
+        return
     session = sessions.get(session_id)
-    if session and session.recording:
-        await sessions.set_recording(session_id, False)
-        await close_realtime_sessions(session_id)
-        await sessions.broadcast(session_id, {"type": "recording_stopped"})
+    participant = session.participants.get(participant_id) if session else None
+    if participant is None:
+        return
+    try:
+        await participant.websocket.send_json({"type": "ai_status", "paused": True})
+    except Exception:
+        pass
+
+
+def _billing_state(status: str, result: DebitResult) -> dict:
+    return {
+        "type": "billing_state",
+        "status": status,
+        "minutesLeft": max(0, result.seconds_left) // 60,
+        "graceSecondsLeft": max(0, result.grace_seconds_left),
+    }
+
+
+async def report_debit(session, stream_id: str, result: DebitResult) -> None:
+    if result.status == "warn_80":
+        await send_to_billing_owner(session, _billing_state("warn_80", result))
+        await push_plan_usage(session.id, force=True)
+    elif result.status == "grace_started":
+        _billing_state_sent_at[stream_id] = time.monotonic()
+        await send_to_billing_owner(session, _billing_state("grace", result))
+    elif result.status == "grace":
+        now = time.monotonic()
+        if now - _billing_state_sent_at.get(stream_id, 0) >= BILLING_STATE_INTERVAL_SECONDS:
+            _billing_state_sent_at[stream_id] = now
+            await send_to_billing_owner(session, _billing_state("grace", result))
+
+
+async def pause_ai(session_id: str, result: DebitResult) -> None:
+    """Grace ran out (or the account became unusable): stop AI, keep voting and cards."""
+    session = sessions.get(session_id)
+    if session is None:
+        return
+    code = "ai_paused"
+    if result.status != "paused":
+        ent = session_entitlements(session, _utcnow())
+        code = ent.block_reason or "allowance_exhausted"
+    await end_recording_stream(session_id)
+    await sessions.set_recording(session_id, False)  # neutral recording_stopped to everyone
+    await close_realtime_sessions(session_id)
+    await set_ai_paused(session_id, True)
+    if result.status == "paused":
+        await send_to_billing_owner(session, _billing_state("paused", result))
     await notify_plan_limit(session_id, code)
+
+
+async def stop_for_plan_limit(session_id: str, code: str, participant_id: str | None = None) -> None:
+    session = sessions.get(session_id)
+    await end_recording_stream(session_id)
+    if session and session.recording:
+        await sessions.set_recording(session_id, False)  # broadcasts recording_stopped
+        await close_realtime_sessions(session_id)
+    await notify_plan_limit(session_id, code)
+    if participant_id:
+        await tell_requester_ai_unavailable(session_id, participant_id)
 
 
 async def send_plan_status(websocket: WebSocket, session, billing_owner: bool) -> None:
@@ -171,6 +330,7 @@ async def drop_session(session_id: str):
         await sessions.broadcast(session_id, {"type": "session_expired"})
     except Exception:
         pass
+    await end_recording_stream(session_id)
     await close_realtime_sessions(session_id)
     for participant in list(session.participants.values()):
         try:
@@ -286,15 +446,19 @@ async def lifespan(_app: FastAPI):
     set_account_state_provider(accounts.state)
     purge_task = asyncio.create_task(purge_loop())
     voting_task = asyncio.create_task(voting_watch_loop())
+    flush_task = asyncio.create_task(metering_flush_loop())
     try:
         yield
     finally:
-        for task in (purge_task, voting_task):
+        for task in (purge_task, voting_task, flush_task):
             task.cancel()
             try:
                 await task
             except asyncio.CancelledError:
                 pass
+        for session_id in list(recording_streams):
+            await end_recording_stream(session_id, flush=False)
+        await flush_ledger()
         await db.disconnect()
 
 
@@ -521,7 +685,7 @@ async def run_analysis(session_id: str):
     if not session:
         return
     try:
-        if ai_block(session):
+        if session.ai_paused or ai_block(session):
             return
         usage_token = analysis.begin_usage()
         try:
@@ -532,7 +696,7 @@ async def run_analysis(session_id: str):
                 language=session_statement_language(session_id),
             )
         finally:
-            await charge_llm(session_id, analysis.end_usage(usage_token))
+            await record_llm_usage(session_id, analysis.end_usage(usage_token))
         if not new_texts:
             return
 
@@ -607,7 +771,7 @@ async def run_recommendations(
     except Exception as e:
         print(f"Recommendations task error: {e}")
     finally:
-        await charge_llm(session_id, analysis.end_usage(usage_token))
+        await record_llm_usage(session_id, analysis.end_usage(usage_token))
 
     if not sessions.exists(session_id):
         return
@@ -716,7 +880,7 @@ async def run_report_generation(session_id: str):
             narrative = None
             print(f"Report narrative generation failed: {exc}")
         finally:
-            await charge_llm(session_id, analysis.end_usage(usage_token))
+            await record_llm_usage(session_id, analysis.end_usage(usage_token))
         if narrative:
             selected_overlaps = build_selected_overlaps(
                 session,
@@ -771,7 +935,7 @@ async def run_common_ground(
     except Exception as e:
         print(f"Common ground task error: {e}")
     finally:
-        await charge_llm(session_id, analysis.end_usage(usage_token))
+        await record_llm_usage(session_id, analysis.end_usage(usage_token))
 
     if not sessions.exists(session_id):
         return
@@ -846,7 +1010,7 @@ async def run_turn_analysis(session_id: str, entry_id: str):
 
     entry["argumentAnalyzed"] = True
     entry["analyzedText"] = entry.get("text", "")
-    if ai_block(session):
+    if session.ai_paused or ai_block(session):
         return
     usage_token = analysis.begin_usage()
     try:
@@ -857,7 +1021,7 @@ async def run_turn_analysis(session_id: str, entry_id: str):
             language=session_statement_language(session_id),
         )
     finally:
-        await charge_llm(session_id, analysis.end_usage(usage_token))
+        await record_llm_usage(session_id, analysis.end_usage(usage_token))
     if not new_texts:
         return
 
@@ -1165,9 +1329,8 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 if not sessions.is_recorder(session_id, participant_id):
                     continue
-                block = ai_block(session)
-                if block:
-                    await stop_for_plan_limit(session_id, block)
+                if billing_enabled():
+                    # Legacy compressed-chunk path: its duration cannot be metered.
                     continue
 
                 audio_bytes = base64.b64decode(data["audio"])
@@ -1185,38 +1348,61 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 if not sessions.is_recorder(session_id, participant_id):
                     continue
-                block = ai_block(session)
-                if block:
-                    await stop_for_plan_limit(session_id, block)
-                    continue
 
                 audio = data.get("audio")
                 if not isinstance(audio, str):
                     continue
+                try:
+                    pcm = base64.b64decode(audio, validate=True)
+                except (binascii.Error, ValueError):
+                    continue  # undecodable: dropped, never forwarded, never billed
+                seconds = pcm16_seconds(pcm)
+                if seconds <= 0:
+                    continue
+                if (session_id, participant_id) in realtime_unavailable:
+                    continue
+
+                entry = recording_streams.get(session_id)
+                if entry is None or entry[0] != participant_id:
+                    # e.g. recording=True restored after a restart, or a new recorder.
+                    reason = await begin_recording_stream(session_id, participant_id)
+                    if reason:
+                        await stop_for_plan_limit(session_id, reason, participant_id)
+                        continue
 
                 bridge = await get_realtime_session(session_id, participant_id)
-                if bridge:
-                    await bridge.send_audio(audio)
-                elif (session_id, participant_id) in realtime_unavailable:
+                if not bridge:
+                    if (session_id, participant_id) not in realtime_unavailable:
+                        await broadcast_caption_error(
+                            session_id,
+                            "Realtime captions unavailable.",
+                            "captionsUnavailable",
+                        )
                     continue
-                else:
-                    await broadcast_caption_error(
-                        session_id,
-                        "Realtime captions unavailable.",
-                        "captionsUnavailable",
-                    )
+                entry = recording_streams.get(session_id)
+                if entry is None or entry[0] != participant_id:
+                    continue  # stopped while the bridge was opening
+                result = ledger.debit(entry[1], seconds, _utcnow())
+                if result.status in ("paused", "blocked"):
+                    await pause_ai(session_id, result)
+                    continue
+                await bridge.send_audio(audio)
+                await report_debit(session, entry[1], result)
 
             elif msg_type == "set_recording":
                 if not sessions.is_recorder(session_id, participant_id):
                     continue
-                recording = data.get("recording", False)
+                recording = bool(data.get("recording", False))
                 session = sessions.get(session_id)
                 if recording:
-                    block = ai_block(session)
-                    if block:
-                        await notify_plan_limit(session_id, block)
+                    reason = await begin_recording_stream(session_id, participant_id)
+                    if reason:
+                        await notify_plan_limit(session_id, reason)
+                        await tell_requester_ai_unavailable(session_id, participant_id)
                         continue
                     realtime_unavailable.discard((session_id, participant_id))
+                else:
+                    await end_recording_stream(session_id)
                 await sessions.set_recording(session_id, recording)
                 if not recording:
                     await close_realtime_sessions(session_id)
@@ -1266,7 +1452,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 session = sessions.get(session_id)
                 if not allows_feature(session, "recommendations"):
-                    await reject_feature(websocket, "recommendations")
+                    await reject_feature(websocket, "recommendations", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 if (
                     session
@@ -1276,7 +1462,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     )
                     and not allows_feature(session, "recommendations_repeat")
                 ):
-                    await reject_feature(websocket, "recommendations")
+                    await reject_feature(websocket, "recommendations", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 if session and not allows_feature(session, "recommendations_repeat"):
                     session._recommendations_inflight = True
@@ -1316,7 +1502,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 session = sessions.get(session_id)
                 if not allows_feature(session, "common_ground"):
-                    await reject_feature(websocket, "common_ground")
+                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 block = ai_block(session)
                 if block:
@@ -1327,7 +1513,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 )
                 mode = normalize_common_ground_mode(raw_mode)
                 if mode == "policy" and not allows_feature(session, "common_ground_policy"):
-                    await reject_feature(websocket, "common_ground")
+                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 client_analysis = data.get("analysis") if isinstance(data.get("analysis"), dict) else {}
 
@@ -1363,7 +1549,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 if not allows_feature(sessions.get(session_id), "common_ground"):
-                    await reject_feature(websocket, "common_ground")
+                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 cg_id = data.get("id")
                 if not cg_id:
@@ -1425,10 +1611,10 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 status = session.report_status if session else "none"
                 regenerating = msg_type == "regenerate_report" or status not in ("none", "failed")
                 if regenerating and not allows_feature(session, "report_regenerate"):
-                    await reject_feature(websocket, "report_regenerate")
+                    await reject_feature(websocket, "report_regenerate", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 if not regenerating and not allows_feature(session, "report_finalize"):
-                    await reject_feature(websocket, "report_finalize")
+                    await reject_feature(websocket, "report_finalize", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 block = ai_block(session)
                 if block:
@@ -1454,7 +1640,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 if not allows_feature(sessions.get(session_id), "public_results"):
-                    await reject_feature(websocket, "public_results")
+                    await reject_feature(websocket, "public_results", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 snapshot = sessions.publish_report(session_id)
                 if not snapshot:
@@ -1522,7 +1708,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 if not allows_feature(sessions.get(session_id), "common_ground"):
-                    await reject_feature(websocket, "common_ground")
+                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 cg_id = data.get("id") or ""
                 if not cg_id or not sessions.remove_common_ground(session_id, cg_id):
@@ -1631,6 +1817,10 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 target = data.get("participantId")
                 if target and sessions.set_recorder(session_id, target):
+                    # The old recorder's stream ends; the new one starts on its first frame.
+                    entry = recording_streams.get(session_id)
+                    if entry and entry[0] != target:
+                        await end_recording_stream(session_id)
                     await sessions.broadcast_hosts(session_id)
                     await sessions.broadcast_participants(session_id)
 
@@ -1649,7 +1839,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 if not allows_feature(sessions.get(session_id), "common_ground"):
-                    await reject_feature(websocket, "common_ground")
+                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 mode = sessions.set_common_ground_mode(session_id, data.get("mode"))
                 if mode:
@@ -1663,7 +1853,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 if not allows_feature(sessions.get(session_id), "common_ground_instructions"):
-                    await reject_feature(websocket, "common_ground")
+                    await reject_feature(websocket, "common_ground", owner=_is_billing_owner(session_id, participant_id))
                     continue
                 instructions = sessions.set_common_ground_instructions(
                     session_id, data.get("instructions"),
@@ -1755,6 +1945,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
         leave_result = sessions.leave(session_id, participant_id, websocket)
         if not leave_result.get("removed"):
             return
+        await end_recording_stream(session_id, participant_id)
         await close_realtime_sessions(session_id, participant_id)
         session = sessions.get(session_id)
         if session:

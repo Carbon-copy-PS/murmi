@@ -266,13 +266,6 @@ def pcm16_seconds(pcm: bytes, sample_rate: int = AUDIO_SAMPLE_RATE) -> float:
     return (len(pcm) // 2) / float(sample_rate)
 
 
-def audio_tokens_for_seconds(seconds: float) -> float:
-    """v1 token bridge; replaced by minute metering in a later task."""
-    if seconds <= 0:
-        return 0.0
-    return seconds * AUDIO_TOKENS_PER_SECOND
-
-
 def estimate_text_tokens(text: str) -> int:
     if not text:
         return 0

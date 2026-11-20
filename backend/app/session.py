@@ -100,6 +100,9 @@ class Session:
     vote_comments_public: bool = True
     owner_host_id: Optional[str] = None
     recommendations_used: int = 0
+    entitlement_source: str = "plan"  # "plan" or "pass:<id>"
+    analysis_quality: str = "standard"  # "standard" | "enhanced"
+    ai_paused: bool = False  # AI processing paused after the grace buffer ran out
 
 
 SILENCE_THRESHOLD = 0.01
@@ -243,6 +246,9 @@ class SessionManager:
             session.vote_comments_public = bool(data["vote_comments_public"])
         session.owner_host_id = data.get("owner_host_id")
         session.recommendations_used = int(data.get("recommendations_used") or 0)
+        session.entitlement_source = data.get("entitlement_source") or "plan"
+        session.analysis_quality = data.get("analysis_quality") or "standard"
+        session.ai_paused = bool(data.get("ai_paused") or False)
         for client_id, member in data.get("members", {}).items():
             pid = member.get("participant_id")
             if client_id and pid:

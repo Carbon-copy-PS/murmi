@@ -194,6 +194,7 @@ class HostRow(Base):
     )  # none|pending|approved|rejected
     nonprofit_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     trial_seconds_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    grace_seconds_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     brand_logo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     signup_ip_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -530,6 +531,10 @@ class Database:
             ))
             await conn.execute(text(
                 "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS grace_seconds_used integer NOT NULL DEFAULT 0"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
                 "ADD COLUMN IF NOT EXISTS brand_logo_url text"
             ))
             await conn.execute(text(
@@ -683,6 +688,9 @@ class Database:
             "vote_comments_public": bool(getattr(session, "vote_comments_public", True)),
             "owner_host_id": getattr(session, "owner_host_id", None),
             "recommendations_used": int(getattr(session, "recommendations_used", 0) or 0),
+            "entitlement_source": getattr(session, "entitlement_source", None) or "plan",
+            "analysis_quality": getattr(session, "analysis_quality", None) or "standard",
+            "ai_paused": bool(getattr(session, "ai_paused", False)),
         }
 
     async def _ensure_session(self, db, session):
@@ -1220,6 +1228,9 @@ class Database:
             "vote_comments_public": bool(getattr(row, "vote_comments_public", True)),
             "owner_host_id": getattr(row, "owner_host_id", None),
             "recommendations_used": int(getattr(row, "recommendations_used", 0) or 0),
+            "entitlement_source": getattr(row, "entitlement_source", None) or "plan",
+            "analysis_quality": getattr(row, "analysis_quality", None) or "standard",
+            "ai_paused": bool(getattr(row, "ai_paused", False)),
             "transcript": [t.payload for t in transcript],
             "statements": statement_payloads,
             "members": {
@@ -1255,7 +1266,7 @@ class Database:
     _HOST_FIELDS = (
         "email", "password_hash", "canonical_email", "email_verified_at",
         "stripe_customer_id", "nonprofit_status", "nonprofit_until", "trial_seconds_used",
-        "brand_logo_url", "deleted_at", "signup_ip_hash", "password_changed_at",
+        "grace_seconds_used", "brand_logo_url", "deleted_at", "signup_ip_hash", "password_changed_at",
     )
     _SUB_FIELDS = (
         "plan_id", "status", "period_start", "period_end", "stripe_subscription_id",
@@ -1355,6 +1366,35 @@ class Database:
                 for r in tokens
             ],
         }
+
+    async def update_ai_paused(self, session_id: str, paused: bool):
+        if not self.enabled:
+            return
+        async with self._sessionmaker() as db:
+            await db.execute(
+                update(SessionRow)
+                .where(SessionRow.id == session_id)
+                .values(ai_paused=bool(paused))
+            )
+            await db.commit()
+
+    _USAGE_FIELDS = (
+        "id", "host_id", "session_id", "kind", "tokens", "created_at", "stream_id",
+        "seconds_raw", "seconds_billed", "model", "prompt_tokens", "completion_tokens", "source",
+    )
+
+    async def insert_usage_events(self, rows: list[dict]):
+        """Idempotent on id: a retried metering flush never duplicates a row."""
+        if not self.enabled or not rows:
+            return
+        values = [{name: row.get(name) for name in self._USAGE_FIELDS} for row in rows]
+        async with self._sessionmaker() as db:
+            await db.execute(
+                pg_insert(UsageEventRow)
+                .values(values)
+                .on_conflict_do_nothing(index_elements=["id"])
+            )
+            await db.commit()
 
     async def update_recommendations_used(self, session_id: str, used: int):
         if not self.enabled:

@@ -72,6 +72,8 @@ class Host:
     nonprofit_status: str = "none"
     nonprofit_until: Optional[datetime] = None
     trial_seconds_used: int = 0
+    # Grace for accounts without a subscription row (Free); paid rows keep it on the row.
+    grace_seconds_used: int = 0
     brand_logo_url: Optional[str] = None
     deleted_at: Optional[datetime] = None
     signup_ip_hash: Optional[str] = None
@@ -399,6 +401,7 @@ class AccountDirectory:
                 nonprofit_status=_row_get(row, "nonprofit_status") or "none",
                 nonprofit_until=_utc(_row_get(row, "nonprofit_until")),
                 trial_seconds_used=int(_row_get(row, "trial_seconds_used") or 0),
+                grace_seconds_used=int(_row_get(row, "grace_seconds_used") or 0),
                 brand_logo_url=_row_get(row, "brand_logo_url"),
                 deleted_at=_utc(_row_get(row, "deleted_at")),
                 signup_ip_hash=_row_get(row, "signup_ip_hash"),
@@ -735,12 +738,67 @@ class AccountDirectory:
             period_end=sub.period_end if sub else None,
             past_due_since=sub.past_due_since if sub else None,
             seconds_used=sub.seconds_used if sub else 0,
-            grace_seconds_used=sub.grace_seconds_used if sub else 0,
+            grace_seconds_used=sub.grace_seconds_used if sub else host.grace_seconds_used,
             trial_seconds_used=host.trial_seconds_used,
             passes=passes,
             nonprofit=host.nonprofit_status == "approved"
             and (nonprofit_until is None or nonprofit_until > now),
         )
+
+    # --- metering (called by metering.Ledger; counters live here, not in the ledger) ---
+
+    def apply_debit(
+        self,
+        host_id: str,
+        *,
+        subscription: int = 0,
+        trial: int = 0,
+        grace: int = 0,
+        pass_id: Optional[str] = None,
+        pass_seconds: int = 0,
+    ) -> None:
+        """Add already-decided debits to the live in-memory objects (persisted by
+        `persist_counters`). Grace goes where `state()` reads it: the subscription row
+        when there is one, else the host."""
+        host = self.hosts.get(host_id)
+        if host is None:
+            return
+        sub = self.subscriptions.get(host_id)
+        if subscription and sub is not None:
+            sub.seconds_used += int(subscription)
+        if trial:
+            host.trial_seconds_used += int(trial)
+        if grace:
+            if sub is not None:
+                sub.grace_seconds_used += int(grace)
+            else:
+                host.grace_seconds_used += int(grace)
+        if pass_seconds and pass_id:
+            for event_pass in self.passes.get(host_id, []):
+                if event_pass.id == pass_id:
+                    event_pass.seconds_used += int(pass_seconds)
+                    break
+
+    def reset_period(self, host_id: str, period_start: datetime, period_end: datetime) -> None:
+        sub = self.subscriptions.get(host_id)
+        if sub is None:
+            return
+        sub.period_start = _utc(period_start)
+        sub.period_end = _utc(period_end)
+        sub.seconds_used = 0
+        sub.grace_seconds_used = 0
+
+    async def persist_counters(self, host_id: str, db) -> None:
+        """Write the host, its subscription row and its passes (usage counters) to `db`."""
+        host = self.hosts.get(host_id)
+        if host is None:
+            return
+        await db.save_host(host)
+        sub = self.subscriptions.get(host_id)
+        if sub is not None:
+            await db.save_subscription(sub)
+        for event_pass in list(self.passes.get(host_id, [])):
+            await db.save_event_pass(event_pass)
 
     def account_payload(self, host_id: str | None, now: datetime | None = None) -> dict:
         mode = "on" if billing_enabled() else "off"
