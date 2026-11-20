@@ -25,6 +25,7 @@ import { createRoomSocket } from '../utils/room-socket'
 import CommonGroundPopup from './common-ground-popup'
 import { DEFAULT_CG_MODE, DEFAULT_CG_INSTRUCTIONS } from '../constants/common-ground-mode'
 import { getReportCopy } from './final-report/report-copy'
+import PlanPicker, { formatTokens } from './plan-picker'
 
 const noop = () => {}
 
@@ -95,6 +96,9 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   const [captionError, setCaptionError] = useState('')
   const [recording, setRecording] = useState(false)
   const [isHost, setIsHost] = useState(false)
+  const [hostPlan, setHostPlan] = useState(null)
+  const [showPlans, setShowPlans] = useState(false)
+  const [roomError, setRoomError] = useState(null)
   const [isRecorder, setIsRecorder] = useState(false)
   const [view, setView] = useState('record')
   const [statements, setStatements] = useState([])
@@ -335,6 +339,32 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           }
           break
         }
+        case 'plan_status':
+          setHostPlan(msg)
+          break
+        case 'plan_usage': {
+          const fields = { ...msg }
+          delete fields.type
+          setHostPlan((prev) => ({
+            ...(prev || {}),
+            ...fields,
+            billingOwner: prev?.billingOwner,
+          }))
+          break
+        }
+        case 'plan_limit':
+          if (msg.code === 'tokens_exhausted' || msg.code === 'period_ended' || msg.code === 'no_plan') {
+            setHostPlan((prev) => (prev ? { ...prev, accessBlock: msg.code } : prev))
+            setRecording(false)
+            recordingRef.current = false
+          }
+          break
+        case 'room_full':
+          setRoomError('room_full')
+          break
+        case 'error':
+          if (msg.code === 'session_not_found') setRoomError('session_not_found')
+          break
         case 'participants_status':
           setParticipants(msg.participants || [])
           break
@@ -985,6 +1015,17 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
     && publicReportUrl
     && ['published', 'stale'].includes(reportStatus)
   )
+  const planFeatures = hostPlan?.features || null
+  const planBlocked = Boolean(hostPlan?.accessBlock)
+  const commonGroundLocked = Boolean(planFeatures && !planFeatures.commonGround)
+  const recommendationsLocked = Boolean(
+    planFeatures && (
+      !planFeatures.recommendations
+      || ((hostPlan?.recommendationsUsed || 0) >= 1 && !planFeatures.recommendationsRepeat)
+    )
+  )
+  const reportRegenerateLocked = Boolean(planFeatures && !planFeatures.reportRegenerate)
+  const publicResultsLocked = Boolean(planFeatures && !planFeatures.publicResults)
 
   function openCommonGroundResults() {
     setView('results')
@@ -1006,6 +1047,15 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
     return () => window.removeEventListener('resize', updateTabsScrollHint)
   }, [isHost, isRecorder])
 
+  if (roomError) {
+    return (
+      <div className="room room-blocked" data-testid="room-blocked">
+        <p>{t(roomError === 'room_full' ? 'plans.roomFull' : 'plans.sessionMissing')}</p>
+        <button type="button" className="btn primary" onClick={onLeave}>{t('room.leave')}</button>
+      </div>
+    )
+  }
+
   return (
     <div className={`room${view === 'record' ? ' room-record' : ''}`}>
       <div className="room-top">
@@ -1022,6 +1072,32 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
               {connStatus === 'offline' && t('room.status.disconnected')}
             </span>
             {isHost && <span className="host-badge" data-testid="host-badge">{t('room.hostBadge')}</span>}
+            {isHost && hostPlan?.planName && (
+              <button
+                type="button"
+                className="plan-usage"
+                data-testid="plan-usage"
+                onClick={() => hostPlan.billingOwner && setShowPlans(true)}
+                disabled={!hostPlan.billingOwner}
+              >
+                {t('plans.usage', {
+                  plan: hostPlan.planName,
+                  days: hostPlan.daysLeft ?? 0,
+                  used: formatTokens(hostPlan.tokensUsed),
+                  limit: formatTokens(hostPlan.tokensLimit),
+                })}
+              </button>
+            )}
+            {isHost && planBlocked && (
+              <span className="plan-limit-note" data-testid="plan-limit-note">
+                {t(`plans.limits.${hostPlan?.accessBlock || 'no_plan'}`)}
+                {hostPlan?.billingOwner && (
+                  <button type="button" className="link-btn" onClick={() => setShowPlans(true)} data-testid="plan-upgrade">
+                    {t('plans.changePlan')}
+                  </button>
+                )}
+              </span>
+            )}
           </div>
           <div className="room-actions">
             <span className="room-lang-pill" data-testid="room-language" title={activeLanguage.label}>
@@ -1231,7 +1307,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           <button
             className={`record-btn ${recording ? 'active' : ''}`}
             onClick={toggleRecording}
-            disabled={!connected || !isRecorder}
+            disabled={!connected || !isRecorder || (planBlocked && !recording)}
           >
             <span className="record-dot" />
             {isRecorder ? (recording ? t('room.stop') : t('room.record')) : t('room.listening')}
@@ -1290,6 +1366,10 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           reportVersion={tourActive ? 0 : reportVersion}
           onFinalizeReport={tourActive ? noop : finalizeReport}
           onPublishReport={tourActive ? noop : publishReport}
+          commonGroundLocked={tourActive ? false : commonGroundLocked}
+          recommendationsLocked={tourActive ? false : recommendationsLocked}
+          reportRegenerateLocked={tourActive ? false : reportRegenerateLocked}
+          publicResultsLocked={tourActive ? false : publicResultsLocked}
         />
       )}
       {view === 'participants' && isHost && (
@@ -1297,6 +1377,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           participants={tourActive ? TOUR_PARTICIPANTS : participants}
           currentId={tourActive ? 'you' : participantIdRef.current}
           canManageHosts={isHost}
+          maxHosts={hostPlan?.maxHosts}
           onToggleHost={requestToggleHost}
           onSetRecorder={requestSetRecorder}
           onToggleStatementPermission={handleToggleStatementPermission}
@@ -1324,7 +1405,31 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           votingActivity={votingActivity}
           onSetVotingOpen={requestSetVotingOpen}
           onSetVotingLifetime={handleSetVotingLifetime}
+          commonGroundLocked={commonGroundLocked}
+          maxVotingLifetimeHours={hostPlan?.maxVotingLifetimeHours}
         />
+      )}
+
+      {showPlans && (
+        <div className="modal-backdrop" onClick={() => setShowPlans(false)} data-testid="room-plan-modal">
+          <div className="modal auth-modal host plans" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <button type="button" className="auth-modal-close" onClick={() => setShowPlans(false)} aria-label={t('common.close')}>×</button>
+            <div className="auth-modal-body">
+              <h2 className="auth-modal-title">{t('plans.changePlan')}</h2>
+              <PlanPicker
+                account={hostPlan}
+                onActivated={(next) => {
+                  setHostPlan((prev) => ({
+                    ...next,
+                    billingOwner: true,
+                    recommendationsUsed: prev?.recommendationsUsed || 0,
+                  }))
+                  setShowPlans(false)
+                }}
+              />
+            </div>
+          </div>
+        </div>
       )}
 
       {confirm && (

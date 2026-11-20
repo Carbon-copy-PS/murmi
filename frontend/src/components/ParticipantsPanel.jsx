@@ -22,7 +22,7 @@ function initials(name) {
     .join('')
 }
 
-function ParticipantRow({ p, isYou, canManage, onToggleHost, onSetRecorder, onToggleStatementPermission }) {
+function ParticipantRow({ p, isYou, canManage, onToggleHost, onSetRecorder, onToggleStatementPermission, hostSeatLocked = false }) {
   const { t } = useTranslation()
   const canAdd = p.canAddStatement !== false
   const required = p.votesRequired || 0
@@ -115,7 +115,12 @@ function ParticipantRow({ p, isYou, canManage, onToggleHost, onSetRecorder, onTo
             <button
               className={`host-toggle-btn ${p.isHost ? 'revoke' : 'promote'}`}
               onClick={() => onToggleHost(p)}
-              title={p.isHost ? t('participants.revokeHostTitle') : t('participants.makeHostTitle')}
+              disabled={hostSeatLocked && !p.isHost}
+              title={
+                hostSeatLocked && !p.isHost
+                  ? t('plans.locked.host_seats', { plan: 'Enterprise' })
+                  : (p.isHost ? t('participants.revokeHostTitle') : t('participants.makeHostTitle'))
+              }
               data-testid={`toggle-host-${p.id}`}
             >
               {p.isHost ? (
@@ -141,7 +146,7 @@ function ParticipantRow({ p, isYou, canManage, onToggleHost, onSetRecorder, onTo
   )
 }
 
-export default function ParticipantsPanel({ participants = [], currentId, canManageHosts = false, onToggleHost = () => {}, onSetRecorder = () => {}, onToggleStatementPermission = () => {} }) {
+export default function ParticipantsPanel({ participants = [], currentId, canManageHosts = false, maxHosts = null, onToggleHost = () => {}, onSetRecorder = () => {}, onToggleStatementPermission = () => {} }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
@@ -184,6 +189,9 @@ export default function ParticipantsPanel({ participants = [], currentId, canMan
     sorted.sort((a, b) => Number(b.isHost) - Number(a.isHost))
     return sorted
   }, [participants, query, filter, sort])
+
+  const hostCount = participants.filter((p) => p.isHost).length
+  const hostSeatLocked = maxHosts != null && hostCount >= maxHosts
 
   return (
     <div className="participants-panel" data-testid="participants-panel">
@@ -277,6 +285,7 @@ export default function ParticipantsPanel({ participants = [], currentId, canMan
               onToggleHost={onToggleHost}
               onSetRecorder={onSetRecorder}
               onToggleStatementPermission={onToggleStatementPermission}
+              hostSeatLocked={hostSeatLocked}
             />
           ))}
         </ul>

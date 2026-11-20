@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { APP_NAME } from '../constants/app'
 import { LANGUAGE_SHOWCASE } from '../constants/languages'
 import { getSavedName, saveName } from '../identity'
-import LanguageSelect from './language-select'
 import ProductScreensCarousel from './product-screens-carousel'
 
 function MurmiMark({ className = 'ls-brand-mark' }) {
@@ -67,7 +67,7 @@ const STEPS = [
   {
     num: '01',
     title: 'Host a session',
-    text: 'Start in seconds, share a code, and invite the group — no sign-up, no setup.',
+    text: 'Pick a plan, share a code, and invite the group. People joining with the code do not need an account.',
   },
   {
     num: '02',
@@ -120,21 +120,26 @@ const FEATURES = [
 ]
 
 export default function SessionJoin({ onJoin }) {
+  const { t } = useTranslation()
   const [mode, setMode] = useState(null)
   const [name, setName] = useState(getSavedName)
-  const [language, setLanguage] = useState('en')
-  const [topic, setTopic] = useState('')
-  const [voteType, setVoteType] = useState('likert')
   const [code, setCode] = useState('')
   const [errors, setErrors] = useState({})
   const [loading, setLoading] = useState(false)
+  const [authMode, setAuthMode] = useState('signup')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
 
   useEffect(() => {
-    const shared = new URLSearchParams(window.location.search).get('code')
+    const params = new URLSearchParams(window.location.search)
+    const shared = params.get('code')
     if (shared) {
       setCode(shared.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
       setMode('join')
+      return
     }
+    if (params.get('host') === '1') setMode('host')
   }, [])
 
   useEffect(() => {
@@ -185,13 +190,13 @@ export default function SessionJoin({ onJoin }) {
     return ''
   }
 
-  const joinPayload = (sessionId, wantsHost = false) => {
+  const joinPayload = (sessionId) => {
     saveName(name.trim())
     return {
       sessionId,
       userName: name.trim(),
-      userLanguage: wantsHost ? language : null,
-      wantsHost,
+      userLanguage: null,
+      wantsHost: false,
     }
   }
 
@@ -202,22 +207,39 @@ export default function SessionJoin({ onJoin }) {
 
   const closeModal = () => switchMode(null)
 
-  async function handleCreate() {
-    const nameError = validateName()
-    if (nameError) return setErrors({ name: nameError })
+  async function openHost() {
+    setErrors({})
+    try {
+      const res = await fetch('/api/auth/me')
+      const data = await res.json()
+      if (data?.authenticated) {
+        window.location.assign('/dashboard')
+        return
+      }
+    } catch {
+      /* show the sign-in form */
+    }
+    setMode('host')
+  }
+
+  async function handleAuth(event) {
+    event.preventDefault()
     setErrors({})
     setLoading(true)
     try {
-      const res = await fetch('/api/sessions', {
+      const res = await fetch(authMode === 'login' ? '/api/auth/login' : '/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: topic.trim() || null, voteType, language }),
+        body: JSON.stringify({ email, password }),
       })
-      if (!res.ok) throw new Error()
-      const data = await res.json()
-      onJoin(joinPayload(data.sessionId, true))
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setErrors({ form: t(`plans.errors.${data.detail?.code || 'auth_failed'}`) })
+        return
+      }
+      window.location.assign('/dashboard')
     } catch {
-      setErrors({ form: 'Could not create session. Try again.' })
+      setErrors({ form: t('plans.errors.network') })
     } finally {
       setLoading(false)
     }
@@ -235,7 +257,7 @@ export default function SessionJoin({ onJoin }) {
     try {
       const res = await fetch(`/api/sessions/${code.trim().toUpperCase()}`)
       if (!res.ok) return setErrors({ code: 'No session found with that code' })
-      onJoin(joinPayload(code.trim().toUpperCase(), false))
+      onJoin(joinPayload(code.trim().toUpperCase()))
     } catch {
       setErrors({ form: 'Could not reach the server. Try again.' })
     } finally {
@@ -263,7 +285,7 @@ export default function SessionJoin({ onJoin }) {
             <button type="button" className="ls-btn nav-join" onClick={() => switchMode('join')} data-testid="nav-join">
               Join
             </button>
-            <button type="button" className="ls-btn nav-host" onClick={() => switchMode('create')} data-testid="nav-host">
+            <button type="button" className="ls-btn nav-host" onClick={openHost} data-testid="nav-host">
               <span>Host a session</span>
               <span className="ls-nav-host-arrow" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="12" height="12">
@@ -287,7 +309,7 @@ export default function SessionJoin({ onJoin }) {
               Spin up a session, invite the room, and move from messy talk to shared understanding.
             </p>
             <div className="ls-cta-row">
-              <button type="button" className="ls-btn host-pill lg" onClick={() => switchMode('create')} data-testid="hero-host">
+              <button type="button" className="ls-btn host-pill lg" onClick={openHost} data-testid="hero-host">
                 <span>Host a Session</span>
                 <HostChevron />
               </button>
@@ -383,9 +405,9 @@ export default function SessionJoin({ onJoin }) {
         <div className="ls-final-scrim" aria-hidden="true" />
         <div className="ls-final-inner">
           <h2 className="ls-h2">Ready to think better together?</h2>
-          <p className="ls-lead">Host a session in seconds — no sign-up, no setup.</p>
+          <p className="ls-lead">Host a session with a plan. Anyone with the code can join.</p>
           <div className="ls-cta-row center">
-            <button type="button" className="ls-btn host-pill lg" onClick={() => switchMode('create')} data-testid="final-host">
+            <button type="button" className="ls-btn host-pill lg" onClick={openHost} data-testid="final-host">
               <span>Host a session</span>
               <HostChevron />
             </button>
@@ -417,29 +439,27 @@ export default function SessionJoin({ onJoin }) {
         </nav>
       </footer>
 
-      {mode && (
+      {(mode === 'join' || mode === 'host') && (
         <div className="modal-backdrop" onClick={closeModal} data-testid="auth-modal">
           <div
-            className={`modal auth-modal${mode === 'create' ? ' host' : ' join'}`}
+            className={`modal auth-modal gate ${mode === 'host' ? 'host' : 'join'}`}
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-labelledby="auth-modal-title"
           >
-            <button type="button" className="auth-modal-close" onClick={closeModal} aria-label="Close" data-testid="modal-close">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            </button>
+            <div className="gate-aurora" aria-hidden="true" />
+            <span className="gate-handle" aria-hidden="true" />
 
-            <div className="auth-modal-toolbar">
-              <div className="auth-modal-tabs" role="tablist" aria-label="Session mode">
+            <div className="gate-top">
+              <div className="gate-switch" role="tablist" aria-label="Session mode">
+                <span className="gate-thumb" aria-hidden="true" />
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={mode === 'create'}
-                  className={`auth-modal-tab${mode === 'create' ? ' active' : ''}`}
-                  onClick={() => switchMode('create')}
+                  aria-selected={mode === 'host'}
+                  className={`auth-modal-tab${mode === 'host' ? ' active' : ''}`}
+                  onClick={() => switchMode('host')}
                   data-testid="auth-tab-host"
                 >
                   Host
@@ -455,95 +475,97 @@ export default function SessionJoin({ onJoin }) {
                   Join
                 </button>
               </div>
+              <button type="button" className="auth-modal-close" onClick={closeModal} aria-label="Close" data-testid="modal-close">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </button>
             </div>
 
             <div className="auth-modal-body">
-              <div className="auth-modal-header">
-                <span className="auth-modal-icon" aria-hidden="true">{mode === 'create' ? '🎙️' : '🔗'}</span>
-                <div className="auth-modal-copy">
-                  <h2 id="auth-modal-title" className="auth-modal-title">
-                    {mode === 'create' ? 'Host a session' : 'Join a session'}
-                  </h2>
-                  <p className="auth-modal-lead">
-                    {mode === 'create'
-                      ? 'Set up a session, share the code, and invite the group to participate.'
-                      : 'Enter the 6-character code from your host to jump in.'}
-                  </p>
-                </div>
-              </div>
+              <header className="gate-head">
+                <h2 id="auth-modal-title" className="auth-modal-title">
+                  {mode === 'host' ? 'Host a session' : 'Join a session'}
+                </h2>
+                <p className="auth-modal-lead">
+                  {mode === 'host'
+                    ? t('plans.authLead')
+                    : 'Enter the 6-character code from your host to jump in.'}
+                </p>
+              </header>
 
-            {mode === 'create' && (
-              <form
-                className="auth-form"
-                data-testid="create-form"
-                noValidate
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  handleCreate()
-                }}
-              >
+            {mode === 'host' && (
+              <form className="auth-form" data-testid="host-auth-form" noValidate onSubmit={handleAuth}>
                 <div className="auth-form-fields">
-                <label className="field">
-                  <span className="field-label">Your name <Req /></span>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => { setName(e.target.value); clearError('name') }}
-                    placeholder="e.g. Alex"
-                    autoFocus
-                    aria-invalid={!!errors.name}
-                    className={errors.name ? 'invalid' : ''}
-                    data-testid="host-name"
-                  />
-                  {errors.name && <span className="field-error" data-testid="error-name">{errors.name}</span>}
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Topic <span className="field-optional">(optional)</span></span>
-                  <input
-                    type="text"
-                    value={topic}
-                    onChange={(e) => setTopic(e.target.value)}
-                    placeholder="What is the group discussing?"
-                    data-testid="host-topic"
-                  />
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Spoken language</span>
-                  <LanguageSelect value={language} onChange={setLanguage} data-testid="host-language" singleLine />
-                </label>
-
-                <div className="field">
-                  <span className="field-label">Vote scale</span>
-                  <div className="vote-type-seg auth-vote-type" role="group" aria-label="Vote scale">
+                  <div className="auth-mode-switch" role="tablist" aria-label={t('plans.account')}>
                     <button
                       type="button"
-                      className={`vote-type-opt ${voteType === 'binary' ? 'on' : ''}`}
-                      onClick={() => setVoteType('binary')}
-                      aria-pressed={voteType === 'binary'}
-                      data-testid="create-vote-type-binary"
+                      className={authMode === 'signup' ? 'on' : ''}
+                      onClick={() => { setAuthMode('signup'); setErrors({}) }}
+                      data-testid="host-signup-tab"
                     >
-                      Agree / Disagree
+                      {t('plans.signup')}
                     </button>
                     <button
                       type="button"
-                      className={`vote-type-opt ${voteType === 'likert' ? 'on' : ''}`}
-                      onClick={() => setVoteType('likert')}
-                      aria-pressed={voteType === 'likert'}
-                      data-testid="create-vote-type-likert"
+                      className={authMode === 'login' ? 'on' : ''}
+                      onClick={() => { setAuthMode('login'); setErrors({}) }}
+                      data-testid="host-login-tab"
                     >
-                      Likert (5-point)
+                      {t('plans.login')}
                     </button>
                   </div>
-                  <span className="field-hint">Locked once recording starts.</span>
-                </div>
-
-                {errors.form && <p className="auth-form-error" data-testid="form-error">{errors.form}</p>}
+                  <label className="field">
+                    <span className="field-label">{t('plans.email')}</span>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      autoComplete="email"
+                      required
+                      data-testid="host-email"
+                    />
+                  </label>
+                  <div className="field">
+                    <label className="field-label" htmlFor="host-password">{t('plans.password')}</label>
+                    <span className="auth-password">
+                      <input
+                        id="host-password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                        minLength={8}
+                        required
+                        data-testid="host-password"
+                      />
+                      <button
+                        type="button"
+                        className="auth-password-toggle"
+                        onClick={() => setShowPassword((open) => !open)}
+                        aria-label={showPassword ? t('plans.hidePassword') : t('plans.showPassword')}
+                        aria-pressed={showPassword}
+                        data-testid="host-password-toggle"
+                      >
+                        {showPassword ? (
+                          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                            <path d="M3 3l18 18M10.6 10.7a2 2 0 002.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                            <path d="M9.9 5.2A10.7 10.7 0 0112 5c5 0 9.3 3.1 11 7a11.8 11.8 0 01-4.2 5.1M6.1 6.7A11.6 11.6 0 001 12c1.7 3.9 6 7 11 7 1.3 0 2.5-.2 3.6-.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                          </svg>
+                        ) : (
+                          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                          </svg>
+                        )}
+                      </button>
+                    </span>
+                  </div>
+                  {errors.form && <p className="auth-form-error" data-testid="form-error">{errors.form}</p>}
                 </div>
                 <div className="auth-form-footer">
-                  <button type="submit" className="btn primary auth-submit" disabled={loading} data-testid="create-submit">
-                    {loading ? 'Creating…' : 'Create session'}
+                  <button type="submit" className="btn primary auth-submit" disabled={loading} data-testid="host-auth-submit">
+                    {loading ? t('plans.working') : (authMode === 'login' ? t('plans.login') : t('plans.signup'))}
                   </button>
                 </div>
               </form>

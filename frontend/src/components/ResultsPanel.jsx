@@ -937,6 +937,8 @@ function CommonGroundSection({
   onClearRecommendationDrafts,
   cluster = null,
   hideVote = false,
+  commonGroundLocked = false,
+  recommendationsLocked = false,
 }) {
   const { t } = useTranslation()
   const hasGenericVotes = payload && (payload.consensus?.length > 0 || payload.divisive?.length > 0)
@@ -985,9 +987,9 @@ function CommonGroundSection({
             type="button"
             className="cg-new-version-btn"
             data-testid="cg-generate"
-            disabled={!canGenerate || pending}
+            disabled={!canGenerate || pending || commonGroundLocked}
             onClick={() => onGenerate(payload, defaultMode)}
-            title={t('cg.generateTitle', { mode: defaultModeLabel })}
+            title={commonGroundLocked ? t('plans.locked.common_ground', { plan: 'Enterprise' }) : t('cg.generateTitle', { mode: defaultModeLabel })}
           >
             {t('cg.newVersion')}
           </button>
@@ -1011,6 +1013,10 @@ function CommonGroundSection({
 
       {!pending && error && <p className="cg-error" data-testid="cg-error">{error}</p>}
 
+      {isHost && commonGroundLocked && (
+        <p className="plan-lock" data-testid="cg-plan-lock">{t('plans.locked.common_ground', { plan: 'Enterprise' })}</p>
+      )}
+
       {!pending && !sorted.length && isHost && (
         <div className="cg-empty" data-testid="cg-empty">
           <span className="cg-empty-icon" aria-hidden="true">
@@ -1027,7 +1033,7 @@ function CommonGroundSection({
             type="button"
             className="cg-generate-cta"
             data-testid="cg-generate"
-            disabled={!canGenerate || pending}
+            disabled={!canGenerate || pending || commonGroundLocked}
             onClick={() => onGenerate(payload, defaultMode)}
             title={t('cg.generateTitle', { mode: defaultModeLabel })}
           >
@@ -1070,6 +1076,7 @@ function CommonGroundSection({
             onGenerate={onGenerateRecommendations}
             onPublish={onPublishRecommendations}
             onClearDrafts={onClearRecommendationDrafts}
+            locked={recommendationsLocked}
           />
         </div>
       )}
@@ -1105,6 +1112,10 @@ export default function ResultsPanel({
   reportSnapshot = null,
   onFinalizeReport = () => {},
   onPublishReport = () => {},
+  commonGroundLocked = false,
+  recommendationsLocked = false,
+  reportRegenerateLocked = false,
+  publicResultsLocked = false,
 }) {
   const { t, i18n } = useTranslation()
   const cluster = useMemo(
@@ -1164,6 +1175,8 @@ export default function ResultsPanel({
       onClearRecommendationDrafts={onClearRecommendationDrafts}
       cluster={cluster}
       hideVote={publicView}
+      commonGroundLocked={commonGroundLocked}
+      recommendationsLocked={recommendationsLocked}
     />
   )
 
@@ -1175,6 +1188,8 @@ export default function ResultsPanel({
       publicId={publicId}
       onGenerate={onFinalizeReport}
       onPublish={onPublishReport}
+      canRegenerate={!reportRegenerateLocked}
+      canPublish={!publicResultsLocked}
     />
   ) : null
 

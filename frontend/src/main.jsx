@@ -4,6 +4,7 @@ import App from './App'
 import PublicResults from './components/public-results'
 import LegalPage from './components/legal/LegalPage'
 import AboutPage from './components/about/AboutPage'
+import HostDashboard from './components/host-dashboard'
 import './index.css'
 import './i18n'
 import { initTheme } from './theme'
@@ -62,6 +63,9 @@ function Root() {
   }
   if (path === '/about') {
     return <AboutPage />
+  }
+  if (path === '/dashboard') {
+    return <HostDashboard />
   }
   if (legalDoc) {
     return <LegalPage doc={legalDoc} />

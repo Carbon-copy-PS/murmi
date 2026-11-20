@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -28,6 +28,15 @@ from .reporting import (
     build_selected_overlaps,
     narrative_evidence,
 )
+from .billing import (
+    COOKIE_NAME,
+    BillingError,
+    allows_feature,
+    directory,
+    session_access_block,
+    sign_host_token,
+)
+from .plans import PLAN_ORDER, get_plan, pcm16_seconds, plan_public
 
 load_dotenv()
 
@@ -53,6 +62,126 @@ async def persist_session(session):
     if not db.enabled or session is None:
         return
     await _safe_db(db.save_session(session))
+
+
+_billing_sync_at: dict[str, float] = {}
+_plan_push_at: dict[str, float] = {}
+
+
+def _cookie_host_id(cookies) -> str | None:
+    token = cookies.get(COOKIE_NAME) if cookies is not None else None
+    return directory.host_id_from_cookie(token)
+
+
+def set_host_cookie(response: Response, host_id: str, request: Request) -> None:
+    response.set_cookie(
+        COOKIE_NAME,
+        sign_host_token(host_id),
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        path="/",
+        max_age=30 * 24 * 3600,
+    )
+
+
+async def sync_host_billing(host_id: str | None, force: bool = False) -> None:
+    if not host_id:
+        return
+    now = time.time()
+    if not force and now - _billing_sync_at.get(host_id, 0) < 15:
+        return
+    _billing_sync_at[host_id] = now
+    events = directory.drain_usage(host_id)
+    if not db.enabled:
+        return
+    await _safe_db(db.save_host_account(directory.get(host_id), directory.subscription(host_id)))
+    for event in events:
+        await _safe_db(db.save_usage_event(event))
+
+
+async def push_plan_usage(session_id: str, force: bool = False) -> None:
+    session = sessions.get(session_id)
+    if not session or not session.owner_host_id:
+        return
+    now = time.time()
+    if not force and now - _plan_push_at.get(session_id, 0) < 2:
+        return
+    _plan_push_at[session_id] = now
+    payload = directory.account_payload(session.owner_host_id)
+    payload["type"] = "plan_usage"
+    payload["recommendationsUsed"] = int(session.recommendations_used or 0)
+    for pid, participant in list(session.participants.items()):
+        if not sessions.is_host(session_id, pid):
+            continue
+        try:
+            await participant.websocket.send_json(payload)
+        except Exception:
+            pass
+
+
+async def reject_feature(websocket: WebSocket, feature: str) -> None:
+    try:
+        await websocket.send_json({
+            "type": "plan_limit",
+            "code": "feature_locked",
+            "feature": feature,
+        })
+    except Exception:
+        pass
+
+
+async def notify_plan_limit(session_id: str, code: str, feature: str | None = None) -> None:
+    session = sessions.get(session_id)
+    if not session:
+        return
+    payload = {"type": "plan_limit", "code": code}
+    if feature:
+        payload["feature"] = feature
+    for pid, participant in list(session.participants.items()):
+        if not sessions.is_host(session_id, pid):
+            continue
+        try:
+            await participant.websocket.send_json(payload)
+        except Exception:
+            pass
+    await push_plan_usage(session_id, force=True)
+
+
+async def charge_llm(session_id: str, tokens: int) -> None:
+    session = sessions.get(session_id)
+    if not session or not session.owner_host_id or tokens <= 0:
+        return
+    block = directory.consume_tokens(session.owner_host_id, tokens, session_id, "llm")
+    await sync_host_billing(session.owner_host_id, force=True)
+    if block:
+        await notify_plan_limit(session_id, block)
+    else:
+        await push_plan_usage(session_id)
+
+
+async def stop_for_plan_limit(session_id: str, code: str) -> None:
+    session = sessions.get(session_id)
+    if session and session.recording:
+        await sessions.set_recording(session_id, False)
+        await close_realtime_sessions(session_id)
+        await sessions.broadcast(session_id, {"type": "recording_stopped"})
+    if session and session.owner_host_id:
+        await sync_host_billing(session.owner_host_id, force=True)
+    await notify_plan_limit(session_id, code)
+
+
+async def send_plan_status(websocket: WebSocket, session, billing_owner: bool) -> None:
+    if not session or not session.owner_host_id:
+        return
+    payload = directory.account_payload(session.owner_host_id)
+    payload["type"] = "plan_status"
+    payload["billingOwner"] = billing_owner
+    payload["recommendationsUsed"] = int(session.recommendations_used or 0)
+    try:
+        await websocket.send_json(payload)
+    except Exception:
+        pass
 
 
 async def drop_session(session_id: str):
@@ -117,6 +246,7 @@ async def lifespan(_app: FastAPI):
     try:
         connected = await db.connect()
         if connected:
+            directory.restore(await db.load_billing_state())
             loaded = await db.load_active_sessions()
             for data in loaded:
                 sessions.hydrate(data)
@@ -188,12 +318,96 @@ class CreateSessionRequest(BaseModel):
     language: Optional[str] = None
 
 
+class AuthRequest(BaseModel):
+    email: str = ""
+    password: str = ""
+
+
+class ActivatePlanRequest(BaseModel):
+    planId: str = ""
+
+
+def _billing_http(exc: BillingError) -> HTTPException:
+    status = 400
+    if exc.code == "email_taken":
+        status = 409
+    elif exc.code == "invalid_credentials":
+        status = 401
+    elif exc.code == "trial_used":
+        status = 409
+    return HTTPException(status_code=status, detail={"code": exc.code})
+
+
+@app.get("/api/plans")
+async def list_plans():
+    return {"plans": [plan_public(get_plan(plan_id)) for plan_id in PLAN_ORDER]}
+
+
+@app.get("/api/auth/me")
+async def auth_me(request: Request):
+    host_id = _cookie_host_id(request.cookies)
+    if not host_id:
+        return {"authenticated": False}
+    return directory.account_payload(host_id)
+
+
+@app.post("/api/auth/signup")
+async def auth_signup(body: AuthRequest, request: Request, response: Response):
+    try:
+        host = directory.signup(body.email, body.password)
+    except BillingError as exc:
+        raise _billing_http(exc) from exc
+    set_host_cookie(response, host.id, request)
+    await sync_host_billing(host.id, force=True)
+    return directory.account_payload(host.id)
+
+
+@app.post("/api/auth/login")
+async def auth_login(body: AuthRequest, request: Request, response: Response):
+    try:
+        host = directory.authenticate(body.email, body.password)
+    except BillingError as exc:
+        raise _billing_http(exc) from exc
+    set_host_cookie(response, host.id, request)
+    return directory.account_payload(host.id)
+
+
+@app.post("/api/auth/logout")
+async def auth_logout(response: Response):
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return {"authenticated": False}
+
+
+@app.post("/api/billing/activate")
+async def activate_plan(body: ActivatePlanRequest, request: Request):
+    host_id = _cookie_host_id(request.cookies)
+    if not host_id:
+        raise HTTPException(status_code=401, detail={"code": "auth_required"})
+    try:
+        directory.activate(host_id, body.planId)
+    except BillingError as exc:
+        raise _billing_http(exc) from exc
+    await sync_host_billing(host_id, force=True)
+    return directory.account_payload(host_id)
+
+
 @app.post("/api/sessions")
-async def create_session(req: CreateSessionRequest = CreateSessionRequest()):
+async def create_session(request: Request, req: CreateSessionRequest = CreateSessionRequest()):
+    host_id = _cookie_host_id(request.cookies)
+    if not host_id:
+        raise HTTPException(status_code=401, detail={"code": "auth_required"})
+    block = directory.access_block(host_id)
+    if block:
+        raise HTTPException(status_code=403, detail={"code": block})
     topic = req.topic.strip() if req.topic else None
     vote_type = req.voteType if req.voteType in ("binary", "likert") else "likert"
     language = normalize_language(req.language)
-    session_id = sessions.create(topic=topic, vote_type=vote_type, language=language)
+    session_id = sessions.create(
+        topic=topic,
+        vote_type=vote_type,
+        language=language,
+        owner_host_id=host_id,
+    )
     await persist_session(sessions.get(session_id))
     return {
         "sessionId": session_id,
@@ -343,12 +557,18 @@ async def run_analysis(session_id: str):
     if not session:
         return
     try:
-        new_texts = await analysis.extract_statements(
-            transcript_entries=session.transcript,
-            existing_statements=[s.text for s in session.statements],
-            topic=session.topic,
-            language=session_statement_language(session_id),
-        )
+        if session_access_block(session):
+            return
+        usage_token = analysis.begin_usage()
+        try:
+            new_texts = await analysis.extract_statements(
+                transcript_entries=session.transcript,
+                existing_statements=[s.text for s in session.statements],
+                topic=session.topic,
+                language=session_statement_language(session_id),
+            )
+        finally:
+            await charge_llm(session_id, analysis.end_usage(usage_token))
         if not new_texts:
             return
 
@@ -402,6 +622,8 @@ async def run_recommendations(
     session = sessions.get(session_id)
     participant = session.participants.get(participant_id) if session else None
     if not participant:
+        if session:
+            session._recommendations_inflight = False
         return
 
     await participant.websocket.send_json({"type": "recommendations_pending"})
@@ -410,6 +632,7 @@ async def run_recommendations(
     payload["transcript"] = build_transcript_excerpt(session)
 
     result: dict | None = None
+    usage_token = analysis.begin_usage()
     try:
         result = await asyncio.wait_for(
             analysis.generate_recommendations(payload, count, topic, language),
@@ -419,15 +642,35 @@ async def run_recommendations(
         print("Recommendations generation timed out")
     except Exception as e:
         print(f"Recommendations task error: {e}")
+    finally:
+        await charge_llm(session_id, analysis.end_usage(usage_token))
 
     if not sessions.exists(session_id):
         return
 
     participant = sessions.get(session_id).participants.get(participant_id)
     if not participant:
+        current = sessions.get(session_id)
+        if current:
+            current._recommendations_inflight = False
         return
 
-    if result and (result.get("divisiveIssues") or result.get("unexploredTopics") or result.get("proposedSolutions")):
+    succeeded = bool(
+        result and (
+            result.get("divisiveIssues")
+            or result.get("unexploredTopics")
+            or result.get("proposedSolutions")
+        )
+    )
+    session = sessions.get(session_id)
+    if session is not None and succeeded:
+        session.recommendations_used = int(session.recommendations_used or 0) + 1
+        await _safe_db(db.update_recommendations_used(session_id, session.recommendations_used))
+        await push_plan_usage(session_id)
+    if session is not None:
+        session._recommendations_inflight = False
+
+    if succeeded:
         await participant.websocket.send_json({
             "type": "recommendations_draft",
             "unexploredTopics": result.get("unexploredTopics") or [],
@@ -493,6 +736,7 @@ async def run_report_generation(session_id: str):
         snapshot["opinionLandscape"] = await build_opinion_landscape(
             session
         )
+        usage_token = analysis.begin_usage()
         try:
             narrative = await asyncio.wait_for(
                 analysis.generate_report_narrative(
@@ -507,6 +751,8 @@ async def run_report_generation(session_id: str):
         except Exception as exc:
             narrative = None
             print(f"Report narrative generation failed: {exc}")
+        finally:
+            await charge_llm(session_id, analysis.end_usage(usage_token))
         if narrative:
             selected_overlaps = build_selected_overlaps(
                 session,
@@ -540,6 +786,7 @@ async def run_common_ground(
     participant_id: str | None = None,
 ):
     result = None
+    usage_token = analysis.begin_usage()
     try:
         result = await asyncio.wait_for(
             analysis.generate_common_ground(
@@ -559,6 +806,8 @@ async def run_common_ground(
         print("Common ground generation timed out")
     except Exception as e:
         print(f"Common ground task error: {e}")
+    finally:
+        await charge_llm(session_id, analysis.end_usage(usage_token))
 
     if not sessions.exists(session_id):
         return
@@ -633,12 +882,18 @@ async def run_turn_analysis(session_id: str, entry_id: str):
 
     entry["argumentAnalyzed"] = True
     entry["analyzedText"] = entry.get("text", "")
-    new_texts = await analysis.extract_turn_statement(
-        turn_entry={**entry, "text": pending_text},
-        existing_statements=[s.text for s in session.statements],
-        topic=session.topic,
-        language=session_statement_language(session_id),
-    )
+    if session_access_block(session):
+        return
+    usage_token = analysis.begin_usage()
+    try:
+        new_texts = await analysis.extract_turn_statement(
+            turn_entry={**entry, "text": pending_text},
+            existing_statements=[s.text for s in session.statements],
+            topic=session.topic,
+            language=session_statement_language(session_id),
+        )
+    finally:
+        await charge_llm(session_id, analysis.end_usage(usage_token))
     if not new_texts:
         return
 
@@ -879,6 +1134,24 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             restored_missing_public_id = not restored.get("public_id")
             sessions.hydrate(restored)
 
+    if not sessions.exists(session_id):
+        await websocket.send_json({"type": "error", "code": "session_not_found"})
+        await websocket.close(code=4004, reason="Session not found")
+        return
+
+    session = sessions.get(session_id)
+    cookie_host = _cookie_host_id(websocket.cookies)
+    if session and session.owner_host_id:
+        plan = directory.plan_for(session.owner_host_id)
+        max_participants = plan.max_participants if plan else None
+        if not sessions.room_has_capacity(session, max_participants, client_id):
+            await websocket.send_json({"type": "room_full", "code": "room_full"})
+            await websocket.close(code=4003, reason="Room full")
+            return
+        already_host = bool(client_id and client_id in session.host_client_ids)
+        if wants_host and not already_host and cookie_host != session.owner_host_id:
+            wants_host = False
+
     existed = sessions.exists(session_id)
     participant_id = await sessions.join(
         session_id, websocket, name, language, wants_host=wants_host, client_id=client_id
@@ -900,6 +1173,12 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
     await sessions.broadcast_participants(session_id)
     await sessions.broadcast_hosts(session_id)
     await sessions.broadcast_presence(session_id)
+    if session and session.owner_host_id and sessions.is_host(session_id, participant_id):
+        await send_plan_status(
+            websocket,
+            session,
+            billing_owner=cookie_host == session.owner_host_id,
+        )
 
     try:
         while True:
@@ -928,6 +1207,10 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 if not sessions.is_recorder(session_id, participant_id):
                     continue
+                block = session_access_block(session)
+                if block:
+                    await stop_for_plan_limit(session_id, block)
+                    continue
 
                 audio_bytes = base64.b64decode(data["audio"])
                 text = await transcription.transcribe(audio_bytes)
@@ -944,10 +1227,30 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 if not sessions.is_recorder(session_id, participant_id):
                     continue
+                block = session_access_block(session)
+                if block:
+                    await stop_for_plan_limit(session_id, block)
+                    continue
 
                 audio = data.get("audio")
                 if not isinstance(audio, str):
                     continue
+
+                if session.owner_host_id:
+                    try:
+                        raw_audio = base64.b64decode(audio)
+                    except Exception:
+                        raw_audio = b""
+                    block = directory.consume_audio_seconds(
+                        session.owner_host_id,
+                        pcm16_seconds(raw_audio),
+                        session_id,
+                    )
+                    if block:
+                        await stop_for_plan_limit(session_id, block)
+                        continue
+                    await sync_host_billing(session.owner_host_id)
+                    await push_plan_usage(session_id)
 
                 bridge = await get_realtime_session(session_id, participant_id)
                 if bridge:
@@ -965,11 +1268,19 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_recorder(session_id, participant_id):
                     continue
                 recording = data.get("recording", False)
+                session = sessions.get(session_id)
                 if recording:
+                    block = session_access_block(session)
+                    if block:
+                        await notify_plan_limit(session_id, block)
+                        continue
                     realtime_unavailable.discard((session_id, participant_id))
                 await sessions.set_recording(session_id, recording)
                 if not recording:
                     await close_realtime_sessions(session_id)
+                    if session and session.owner_host_id:
+                        await sync_host_billing(session.owner_host_id, force=True)
+                        await push_plan_usage(session_id, force=True)
 
             elif msg_type == "vote":
                 statement_id = data.get("statementId", "")
@@ -1012,6 +1323,26 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             elif msg_type == "generate_recommendations":
                 if not sessions.is_host(session_id, participant_id):
                     continue
+                session = sessions.get(session_id)
+                if not allows_feature(session, "recommendations"):
+                    await reject_feature(websocket, "recommendations")
+                    continue
+                if (
+                    session
+                    and (
+                        session.recommendations_used
+                        or getattr(session, "_recommendations_inflight", False)
+                    )
+                    and not allows_feature(session, "recommendations_repeat")
+                ):
+                    await reject_feature(websocket, "recommendations")
+                    continue
+                if session and not allows_feature(session, "recommendations_repeat"):
+                    session._recommendations_inflight = True
+                block = session_access_block(session)
+                if block:
+                    await notify_plan_limit(session_id, block)
+                    continue
                 payload = data.get("analysis")
                 if not isinstance(payload, dict):
                     continue
@@ -1043,10 +1374,20 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 session = sessions.get(session_id)
+                if not allows_feature(session, "common_ground"):
+                    await reject_feature(websocket, "common_ground")
+                    continue
+                block = session_access_block(session)
+                if block:
+                    await notify_plan_limit(session_id, block)
+                    continue
                 raw_mode = data.get("mode") or data.get("depth") or (
                     session.common_ground_mode if session else DEFAULT_COMMON_GROUND_MODE
                 )
                 mode = normalize_common_ground_mode(raw_mode)
+                if mode == "policy" and not allows_feature(session, "common_ground_policy"):
+                    await reject_feature(websocket, "common_ground")
+                    continue
                 client_analysis = data.get("analysis") if isinstance(data.get("analysis"), dict) else {}
 
                 if mode == "policy":
@@ -1079,6 +1420,9 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 
             elif msg_type == "endorse_common_ground":
                 if not sessions.is_host(session_id, participant_id):
+                    continue
+                if not allows_feature(sessions.get(session_id), "common_ground"):
+                    await reject_feature(websocket, "common_ground")
                     continue
                 cg_id = data.get("id")
                 if not cg_id:
@@ -1136,6 +1480,19 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             elif msg_type in ("finalize_report", "regenerate_report"):
                 if not sessions.is_host(session_id, participant_id):
                     continue
+                session = sessions.get(session_id)
+                status = session.report_status if session else "none"
+                regenerating = msg_type == "regenerate_report" or status not in ("none", "failed")
+                if regenerating and not allows_feature(session, "report_regenerate"):
+                    await reject_feature(websocket, "report_regenerate")
+                    continue
+                if not regenerating and not allows_feature(session, "report_finalize"):
+                    await reject_feature(websocket, "report_finalize")
+                    continue
+                block = session_access_block(session)
+                if block:
+                    await notify_plan_limit(session_id, block)
+                    continue
                 if not sessions.begin_report_generation(session_id):
                     continue
                 session = sessions.get(session_id)
@@ -1155,6 +1512,9 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             elif msg_type == "publish_report":
                 if not sessions.is_host(session_id, participant_id):
                     continue
+                if not allows_feature(sessions.get(session_id), "public_results"):
+                    await reject_feature(websocket, "public_results")
+                    continue
                 snapshot = sessions.publish_report(session_id)
                 if not snapshot:
                     continue
@@ -1166,6 +1526,15 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 hours = data.get("hours")
+                session = sessions.get(session_id)
+                plan = directory.plan_for(session.owner_host_id) if session and session.owner_host_id else None
+                try:
+                    requested_hours = float(hours)
+                except (TypeError, ValueError):
+                    requested_hours = None
+                if plan and requested_hours is not None and requested_hours > plan.max_voting_lifetime_hours:
+                    await reject_feature(websocket, "voting_lifetime")
+                    continue
                 actor = sessions.get_participant_name(session_id, participant_id)
                 if sessions.set_voting_lifetime(session_id, hours, actor):
                     session = sessions.get(session_id)
@@ -1219,6 +1588,9 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 
             elif msg_type == "dismiss_common_ground":
                 if not sessions.is_host(session_id, participant_id):
+                    continue
+                if not allows_feature(sessions.get(session_id), "common_ground"):
+                    await reject_feature(websocket, "common_ground")
                     continue
                 cg_id = data.get("id") or ""
                 if not cg_id or not sessions.remove_common_ground(session_id, cg_id):
@@ -1312,6 +1684,12 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 target = data.get("participantId")
                 make_host = bool(data.get("host", True))
+                session = sessions.get(session_id)
+                if make_host and session and session.owner_host_id and target:
+                    plan = directory.plan_for(session.owner_host_id)
+                    if plan and not sessions.host_seat_available(session, target, plan.max_hosts):
+                        await reject_feature(websocket, "host_seats")
+                        continue
                 if target and sessions.set_host(session_id, target, make_host):
                     session = sessions.get(session_id)
                     target_p = session.participants.get(target) if session else None
@@ -1343,6 +1721,9 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             elif msg_type == "set_common_ground_mode":
                 if not sessions.is_host(session_id, participant_id):
                     continue
+                if not allows_feature(sessions.get(session_id), "common_ground"):
+                    await reject_feature(websocket, "common_ground")
+                    continue
                 mode = sessions.set_common_ground_mode(session_id, data.get("mode"))
                 if mode:
                     await _safe_db(db.save_common_ground(sessions.get(session_id)))
@@ -1353,6 +1734,9 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 
             elif msg_type == "set_common_ground_instructions":
                 if not sessions.is_host(session_id, participant_id):
+                    continue
+                if not allows_feature(sessions.get(session_id), "common_ground_instructions"):
+                    await reject_feature(websocket, "common_ground")
                     continue
                 instructions = sessions.set_common_ground_instructions(
                     session_id, data.get("instructions"),

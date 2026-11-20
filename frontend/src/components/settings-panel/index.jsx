@@ -50,6 +50,7 @@ function VotingControls({
   votingActivity,
   onSetVotingOpen,
   onSetVotingLifetime,
+  maxVotingLifetimeHours = null,
 }) {
   const { t } = useTranslation()
   const [now, setNow] = useState(() => Date.now())
@@ -63,9 +64,12 @@ function VotingControls({
   const msLeft = votingExpiresAt ? votingExpiresAt * 1000 - now : null
   const expired = msLeft != null && msLeft <= 0
   const active = votingOpen && !expired
-  const options = VOTING_LIFETIME_OPTIONS.some((o) => o.hours === votingLifetimeHours)
-    ? VOTING_LIFETIME_OPTIONS
-    : [...VOTING_LIFETIME_OPTIONS, { hours: votingLifetimeHours, key: null }]
+  const capped = maxVotingLifetimeHours
+    ? VOTING_LIFETIME_OPTIONS.filter((o) => o.hours <= maxVotingLifetimeHours)
+    : VOTING_LIFETIME_OPTIONS
+  const options = capped.some((o) => o.hours === votingLifetimeHours)
+    ? capped
+    : [...capped, { hours: votingLifetimeHours, key: null }]
   const log = [...(votingActivity || [])].reverse().slice(0, 8)
 
   return (
@@ -178,6 +182,8 @@ export default function SettingsPanel({
   onToggleVoteCommentsPublic,
   cgInstructions = DEFAULT_CG_INSTRUCTIONS,
   onSaveCgInstructions,
+  commonGroundLocked = false,
+  maxVotingLifetimeHours = null,
 }) {
   const { t } = useTranslation()
   const [instructionsDraft, setInstructionsDraft] = useState(cgInstructions || '')
@@ -199,6 +205,7 @@ export default function SettingsPanel({
         votingActivity={votingActivity}
         onSetVotingOpen={onSetVotingOpen}
         onSetVotingLifetime={onSetVotingLifetime}
+        maxVotingLifetimeHours={maxVotingLifetimeHours}
       />
 
       <section className="settings-section" data-testid="settings-language">
@@ -214,6 +221,9 @@ export default function SettingsPanel({
           <span className="settings-section-title">{t('settings.cgMode')}</span>
           <span className="settings-section-hint">{t('settings.cgModeHint')}</span>
         </div>
+        {commonGroundLocked && (
+          <p className="plan-lock" data-testid="settings-cg-lock">{t('plans.locked.common_ground', { plan: 'Enterprise' })}</p>
+        )}
         <div className="settings-mode-options">
           {CG_MODE_OPTIONS.map((opt) => (
             <button
@@ -223,7 +233,8 @@ export default function SettingsPanel({
               data-testid={`settings-mode-${opt.id}`}
               aria-pressed={cgMode === opt.id}
               onClick={() => onCgModeChange(opt.id)}
-              title={t(`cgMode.${opt.id}.hint`)}
+              disabled={commonGroundLocked}
+              title={commonGroundLocked ? t('plans.locked.common_ground', { plan: 'Enterprise' }) : t(`cgMode.${opt.id}.hint`)}
             >
               <span className="cg-mode-btn-label">
                 {t(`cgMode.${opt.id}.label`)}
@@ -247,6 +258,7 @@ export default function SettingsPanel({
           rows={5}
           onChange={(e) => setInstructionsDraft(e.target.value)}
           placeholder={DEFAULT_CG_INSTRUCTIONS}
+          disabled={commonGroundLocked}
           data-testid="settings-cg-instructions-input"
         />
         <div className="settings-instructions-meta">
@@ -266,7 +278,7 @@ export default function SettingsPanel({
             <button
               type="button"
               className="btn primary sm"
-              disabled={!instructionsDirty || instructionsInvalid}
+              disabled={commonGroundLocked || !instructionsDirty || instructionsInvalid}
               onClick={() => onSaveCgInstructions?.(instructionsDraft)}
               data-testid="settings-cg-instructions-save"
             >

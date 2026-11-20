@@ -59,6 +59,8 @@ class SessionRow(Base):
     common_ground_mode: Mapped[str] = mapped_column(String(16), default="policy", server_default="policy")
     common_ground_instructions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     vote_comments_public: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    owner_host_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    recommendations_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     transcript = relationship(
         "TranscriptRow", cascade="all, delete-orphan", passive_deletes=True
@@ -163,6 +165,43 @@ class ReportSnapshotRow(Base):
     published_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class HostRow(Base):
+    __tablename__ = "hosts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    trial_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class SubscriptionRow(Base):
+    __tablename__ = "subscriptions"
+
+    host_id: Mapped[str] = mapped_column(
+        ForeignKey("hosts.id", ondelete="CASCADE"), primary_key=True
+    )
+    plan_id: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(24), default="active", server_default="active")
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    tokens_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    tokens_limit: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class UsageEventRow(Base):
+    __tablename__ = "usage_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    host_id: Mapped[str] = mapped_column(
+        ForeignKey("hosts.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[Optional[str]] = mapped_column(String(12), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Database:
@@ -312,6 +351,14 @@ class Database:
                    OR common_ground_mode IN ('basic', 'extended', 'comprehensive')
                 """
             ))
+            await conn.execute(text(
+                "ALTER TABLE sessions "
+                "ADD COLUMN IF NOT EXISTS owner_host_id varchar(64)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE sessions "
+                "ADD COLUMN IF NOT EXISTS recommendations_used integer NOT NULL DEFAULT 0"
+            ))
         return True
 
     async def disconnect(self):
@@ -350,6 +397,8 @@ class Database:
             "common_ground_mode": getattr(session, "common_ground_mode", "policy") or "policy",
             "common_ground_instructions": getattr(session, "common_ground_instructions", None),
             "vote_comments_public": bool(getattr(session, "vote_comments_public", True)),
+            "owner_host_id": getattr(session, "owner_host_id", None),
+            "recommendations_used": int(getattr(session, "recommendations_used", 0) or 0),
         }
 
     async def _ensure_session(self, db, session):
@@ -885,6 +934,8 @@ class Database:
                 or "policy",
             "common_ground_instructions": getattr(row, "common_ground_instructions", None),
             "vote_comments_public": bool(getattr(row, "vote_comments_public", True)),
+            "owner_host_id": getattr(row, "owner_host_id", None),
+            "recommendations_used": int(getattr(row, "recommendations_used", 0) or 0),
             "transcript": [t.payload for t in transcript],
             "statements": statement_payloads,
             "members": {
@@ -916,6 +967,114 @@ class Database:
             if row is None:
                 return None
             return await self._build_session_dict(db, row)
+
+    async def save_host_account(self, host, subscription=None):
+        if not self.enabled or host is None:
+            return
+        async with self._sessionmaker() as db:
+            await db.execute(
+                pg_insert(HostRow)
+                .values(
+                    id=host.id,
+                    email=host.email,
+                    password_hash=host.password_hash,
+                    created_at=host.created_at,
+                    trial_used=bool(host.trial_used),
+                )
+                .on_conflict_do_update(
+                    index_elements=["id"],
+                    set_={
+                        "email": host.email,
+                        "password_hash": host.password_hash,
+                        "trial_used": bool(host.trial_used),
+                    },
+                )
+            )
+            if subscription is not None:
+                await db.execute(
+                    pg_insert(SubscriptionRow)
+                    .values(
+                        host_id=subscription.host_id,
+                        plan_id=subscription.plan_id,
+                        status=subscription.status,
+                        period_start=subscription.period_start,
+                        period_end=subscription.period_end,
+                        tokens_used=int(subscription.tokens_used),
+                        tokens_limit=int(subscription.tokens_limit),
+                    )
+                    .on_conflict_do_update(
+                        index_elements=["host_id"],
+                        set_={
+                            "plan_id": subscription.plan_id,
+                            "status": subscription.status,
+                            "period_start": subscription.period_start,
+                            "period_end": subscription.period_end,
+                            "tokens_used": int(subscription.tokens_used),
+                            "tokens_limit": int(subscription.tokens_limit),
+                        },
+                    )
+                )
+            await db.commit()
+
+    async def save_usage_event(self, event):
+        if not self.enabled or event is None:
+            return
+        async with self._sessionmaker() as db:
+            await db.execute(
+                pg_insert(UsageEventRow)
+                .values(
+                    id=event.id,
+                    host_id=event.host_id,
+                    session_id=event.session_id,
+                    kind=event.kind,
+                    tokens=int(event.tokens),
+                    created_at=event.created_at,
+                )
+                .on_conflict_do_nothing(index_elements=["id"])
+            )
+            await db.commit()
+
+    async def load_billing_state(self) -> dict:
+        if not self.enabled:
+            return {"hosts": [], "subscriptions": []}
+        async with self._sessionmaker() as db:
+            hosts = (await db.execute(select(HostRow))).scalars().all()
+            subs = (await db.execute(select(SubscriptionRow))).scalars().all()
+        return {
+            "hosts": [
+                {
+                    "id": row.id,
+                    "email": row.email,
+                    "password_hash": row.password_hash,
+                    "created_at": row.created_at,
+                    "trial_used": row.trial_used,
+                }
+                for row in hosts
+            ],
+            "subscriptions": [
+                {
+                    "host_id": row.host_id,
+                    "plan_id": row.plan_id,
+                    "status": row.status,
+                    "period_start": row.period_start,
+                    "period_end": row.period_end,
+                    "tokens_used": row.tokens_used,
+                    "tokens_limit": row.tokens_limit,
+                }
+                for row in subs
+            ],
+        }
+
+    async def update_recommendations_used(self, session_id: str, used: int):
+        if not self.enabled:
+            return
+        async with self._sessionmaker() as db:
+            await db.execute(
+                update(SessionRow)
+                .where(SessionRow.id == session_id)
+                .values(recommendations_used=int(used))
+            )
+            await db.commit()
 
     async def purge_expired(self) -> list[str]:
         # Session data is retained indefinitely — never delete anything.

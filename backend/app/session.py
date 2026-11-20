@@ -97,6 +97,8 @@ class Session:
     report_snapshot: Optional[dict] = None
     common_ground_instructions: str = DEFAULT_COMMON_GROUND_INSTRUCTIONS
     vote_comments_public: bool = True
+    owner_host_id: Optional[str] = None
+    recommendations_used: int = 0
 
 
 SILENCE_THRESHOLD = 0.01
@@ -175,10 +177,12 @@ class SessionManager:
         topic: str | None = None,
         vote_type: str = "likert",
         language: str | None = None,
+        owner_host_id: str | None = None,
     ) -> str:
         session_id = uuid.uuid4().hex[:6].upper()
         session = self._new_session(session_id, topic, vote_type, language)
         session.public_id = self._gen_public_id()
+        session.owner_host_id = owner_host_id
         self.sessions[session_id] = session
         return session_id
 
@@ -236,6 +240,8 @@ class SessionManager:
             )
         if "vote_comments_public" in data and data["vote_comments_public"] is not None:
             session.vote_comments_public = bool(data["vote_comments_public"])
+        session.owner_host_id = data.get("owner_host_id")
+        session.recommendations_used = int(data.get("recommendations_used") or 0)
         for client_id, member in data.get("members", {}).items():
             pid = member.get("participant_id")
             if client_id and pid:
@@ -439,6 +445,19 @@ class SessionManager:
     def is_host(self, session_id: str, participant_id: str) -> bool:
         session = self.sessions.get(session_id)
         return session is not None and self._is_host(session, participant_id)
+
+    def room_has_capacity(self, session: Session, max_participants: int | None, client_id: str | None) -> bool:
+        if max_participants is None:
+            return True
+        if client_id and client_id in session.known_participants:
+            return True
+        return len(session.participant_names) < max_participants
+
+    def host_seat_available(self, session: Session, participant_id: str, max_hosts: int) -> bool:
+        target = session.participants.get(participant_id)
+        if target and target.client_id and target.client_id in session.host_client_ids:
+            return True
+        return len(session.host_client_ids) < max_hosts
 
     def is_recorder(self, session_id: str, participant_id: str) -> bool:
         session = self.sessions.get(session_id)

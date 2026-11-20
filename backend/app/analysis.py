@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -10,6 +11,11 @@ from typing import Optional
 from openai import OpenAI
 
 from .languages import LANGUAGE_LABELS
+from .plans import estimate_text_tokens
+
+_usage_bucket: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "murmi_llm_usage", default=None
+)
 
 SYSTEM_PROMPT = """You are a discussion analyst. You extract substantive claims from a room transcript that participants could agree or disagree with.
 
@@ -501,6 +507,36 @@ class AnalysisService:
         self._mock = not os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY") == "your-key-here"
         if self._mock:
             print("AnalysisService: no API key found, using mock statements")
+
+    def begin_usage(self):
+        return _usage_bucket.set([])
+
+    def end_usage(self, token) -> int:
+        bucket = _usage_bucket.get()
+        _usage_bucket.reset(token)
+        return int(sum(bucket or []))
+
+    def _note_chat_usage(self, response) -> None:
+        bucket = _usage_bucket.get()
+        if bucket is None:
+            return
+        total = 0
+        usage = getattr(response, "usage", None)
+        if usage is not None:
+            raw = getattr(usage, "total_tokens", None)
+            if raw is None and isinstance(usage, dict):
+                raw = usage.get("total_tokens")
+            if raw:
+                total = int(raw)
+        if not total:
+            content = ""
+            try:
+                content = response.choices[0].message.content or ""
+            except Exception:
+                content = ""
+            total = estimate_text_tokens(content)
+        if total:
+            bucket.append(int(total))
 
     @property
     def client(self):
@@ -1092,6 +1128,7 @@ class AnalysisService:
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             data = json.loads(response.choices[0].message.content)
             normalized = self._normalize_recommendations(data, divisive_count)
             if not normalized:
@@ -1324,6 +1361,7 @@ class AnalysisService:
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             data = json.loads(response.choices[0].message.content)
             return self._normalize_common_ground(data, mode, analysis)
         except (json.JSONDecodeError, KeyError, IndexError) as e:
@@ -1372,6 +1410,7 @@ class AnalysisService:
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             data = json.loads(response.choices[0].message.content)
             return self._normalize_report_narrative(data, evidence)
         except (json.JSONDecodeError, KeyError, IndexError) as exc:
@@ -1433,6 +1472,7 @@ class AnalysisService:
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             content = response.choices[0].message.content
             data = json.loads(content)
             statements = data.get("statements", [])
@@ -1490,6 +1530,7 @@ class AnalysisService:
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             content = response.choices[0].message.content
             data = json.loads(content)
             statements = data.get("statements", [])
