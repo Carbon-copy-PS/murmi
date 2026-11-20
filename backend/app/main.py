@@ -511,6 +511,7 @@ async def lifespan(_app: FastAPI):
         connected = await db.connect()
         if connected:
             await accounts.restore()
+            await billing.restore_applications()
             loaded = await db.load_active_sessions()
             for data in loaded:
                 sessions.hydrate(data)

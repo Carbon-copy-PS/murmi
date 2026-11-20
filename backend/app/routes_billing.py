@@ -3,17 +3,19 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from . import billing
-from .accounts import COOKIE_MAX_AGE_SECONDS, COOKIE_NAME, AccountError, accounts
+from .accounts import COOKIE_MAX_AGE_SECONDS, COOKIE_NAME, AccountError, accounts, verify_turnstile
 from .db import NEVER_EXPIRES_SECONDS
 from .entitlements import billing_enabled, entitlements_for
 from .plans import get_plan
@@ -369,6 +371,7 @@ async def billing_config():
         "publishableKey": os.environ.get("STRIPE_PUBLISHABLE_KEY", "").strip(),
         "annualEnabled": billing.annual_enabled(),
         "pricesIncludeVat": billing.prices_include_vat(),
+        "turnstileSiteKey": os.environ.get("TURNSTILE_SITE_KEY", "").strip(),
     }
 
 
@@ -489,3 +492,208 @@ async def stripe_webhook(request: Request):
         await billing.forget_event(event_id)
         raise HTTPException(status_code=500, detail={"code": "webhook_failed"}) from exc
     return {"received": True}
+
+
+# --- Nonprofit & research programme, Partner contact ---------------------------------
+
+_FIELD_LIMITS = {"orgName": 200, "registryOrWebsite": 500, "intendedUse": 2000}
+PARTNER_INTERESTS = ("protocol", "sponsored_feature", "facilitation", "self_hosting", "sla", "ai_hours")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_PARTNER_CONTACT_PER_HOUR = 5
+_partner_contact_log: dict[str, list[float]] = {}
+
+
+class NonprofitApplyRequest(BaseModel):
+    orgName: str = ""
+    registryOrWebsite: str = ""
+    intendedUse: str = ""
+    category: str = ""
+
+
+class PartnerContactRequest(BaseModel):
+    name: str = ""
+    org: str = ""
+    email: str = ""
+    message: str = ""
+    interest: str = ""
+    turnstileToken: Optional[str] = None
+
+
+def _application_payload(application) -> dict:
+    return {
+        "id": application.id,
+        "orgName": application.org_name,
+        "registryOrWebsite": application.registry_or_website,
+        "intendedUse": application.intended_use,
+        "category": application.category,
+        "status": application.status,
+        "createdAt": application.created_at.isoformat(),
+    }
+
+
+@router.post("/api/nonprofit/apply")
+async def nonprofit_apply(body: NonprofitApplyRequest, request: Request):
+    host_id = _require_host(request)
+    values = {
+        "orgName": body.orgName.strip(),
+        "registryOrWebsite": body.registryOrWebsite.strip(),
+        "intendedUse": body.intendedUse.strip(),
+    }
+    for name, value in values.items():
+        if not value or len(value) > _FIELD_LIMITS[name]:
+            raise HTTPException(status_code=400, detail={"code": "invalid_application", "field": name})
+    if body.category not in billing.NONPROFIT_CATEGORIES:
+        raise HTTPException(status_code=400, detail={"code": "invalid_application", "field": "category"})
+    application = await billing.submit_nonprofit_application(
+        host_id, values["orgName"], values["registryOrWebsite"], values["intendedUse"],
+        body.category, datetime.now(timezone.utc),
+    )
+    if application is None:
+        raise HTTPException(status_code=409, detail={"code": "application_pending"})
+    return {"status": "pending"}
+
+
+@router.get("/api/nonprofit/application")
+async def nonprofit_application(request: Request):
+    """The organiser's latest application (prefills the form on renewal) and discount status."""
+    host_id = _require_host(request)
+    host = accounts.get(host_id)
+    latest = billing.latest_application(host_id)
+    return {
+        "nonprofitStatus": host.nonprofit_status if host else "none",
+        "nonprofitUntil": host.nonprofit_until.isoformat() if host and host.nonprofit_until else None,
+        "application": _application_payload(latest) if latest else None,
+    }
+
+
+@router.post("/api/partner/contact")
+async def partner_contact(body: PartnerContactRequest, request: Request):
+    if not await verify_turnstile(body.turnstileToken, _client_ip(request)):
+        raise HTTPException(status_code=400, detail={"code": "turnstile_failed"})
+    name, org, email, message = (v.strip() for v in (body.name, body.org, body.email, body.message))
+    if (not name or len(name) > 200 or len(org) > 200 or not message or len(message) > 5000
+            or not _EMAIL_RE.match(email) or len(email) > 320 or body.interest not in PARTNER_INTERESTS):
+        raise HTTPException(status_code=400, detail={"code": "invalid_contact"})
+    now = datetime.now(timezone.utc).timestamp()
+    key = _client_ip(request) or "unknown"
+    recent = [t for t in _partner_contact_log.get(key, []) if t > now - 3600]
+    if len(recent) >= _PARTNER_CONTACT_PER_HOUR:
+        raise HTTPException(status_code=429, detail={"code": "too_many_requests"})
+    recent.append(now)
+    _partner_contact_log[key] = recent
+    if len(_partner_contact_log) > 10_000:
+        _partner_contact_log.clear()
+    await billing.notify_ops(
+        f"Murmi: partner enquiry ({body.interest})",
+        f"From: {name} <{email}>\nOrganisation: {org or '-'}\nInterest: {body.interest}\n\n{message}",
+    )
+    return {"sent": True}
+
+
+# --- Admin (Authorization: Bearer $ADMIN_TOKEN; 404 when ADMIN_TOKEN is empty) -----------
+
+def require_admin(request: Request) -> None:
+    expected = os.environ.get("ADMIN_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(status_code=404, detail="Not Found")
+    header = request.headers.get("authorization") or ""
+    scheme, _, supplied = header.partition(" ")
+    ok = scheme.lower() == "bearer" and hmac.compare_digest(
+        supplied.strip().encode("utf-8"), expected.encode("utf-8")
+    )
+    if not ok:
+        raise HTTPException(status_code=401, detail={"code": "admin_unauthorized"})
+
+
+# Every route added to this router is behind the admin check.
+admin_router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
+
+
+class DecisionRequest(BaseModel):
+    approve: bool
+    note: str = ""
+
+
+class InvoiceSubscriptionRequest(BaseModel):
+    hostId: str = ""
+    plan: str = ""
+    daysUntilDue: int = 30
+
+
+class PartnerRequest(BaseModel):
+    hostId: str = ""
+    minutesPerMonth: int = 0
+    byok: bool = False
+
+
+@admin_router.get("/nonprofit")
+async def admin_nonprofit_list():
+    pending = sorted(
+        (a for a in billing.applications.values() if a.status == "pending"),
+        key=lambda a: a.created_at,
+    )
+    items = []
+    for application in pending:
+        host = accounts.get(application.host_id)
+        items.append({**_application_payload(application), "hostId": application.host_id,
+                      "email": host.email if host else None})
+    return {"applications": items}
+
+
+@admin_router.post("/nonprofit/{application_id}/decision")
+async def admin_nonprofit_decision(application_id: str, body: DecisionRequest):
+    application = billing.applications.get(application_id)
+    if application is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found"})
+    decided = await billing.decide_nonprofit_application(
+        application_id, body.approve, body.note.strip()[:2000], datetime.now(timezone.utc)
+    )
+    if decided is None:
+        raise HTTPException(status_code=409, detail={"code": "already_decided"})
+    return {"id": decided.id, "status": decided.status}
+
+
+@admin_router.post("/invoice-subscription")
+async def admin_invoice_subscription(body: InvoiceSubscriptionRequest):
+    gateway = _billing_gateway()  # noqa: F841 (503 when Stripe is not configured)
+    if body.plan not in ("organisation", "partner") or not 1 <= body.daysUntilDue <= 365:
+        raise HTTPException(status_code=400, detail={"code": "invalid_request"})
+    if accounts.get(body.hostId) is None:
+        raise HTTPException(status_code=404, detail={"code": "host_not_found"})
+    try:
+        return await billing.create_invoice_subscription(
+            body.hostId, body.plan, body.daysUntilDue, datetime.now(timezone.utc)
+        )
+    except Exception as exc:
+        raise _provider_error(exc) from exc
+
+
+_INVOICE_ID_RE = re.compile(r"^in_[A-Za-z0-9_]{1,200}$")
+
+
+@admin_router.post("/invoice/{invoice_id}/mark-paid")
+async def admin_invoice_mark_paid(invoice_id: str):
+    if not _INVOICE_ID_RE.match(invoice_id):
+        raise HTTPException(status_code=404, detail={"code": "not_found"})
+    gateway = _billing_gateway()
+    try:
+        await billing._call(gateway.pay_invoice_out_of_band, invoice_id)
+    except Exception as exc:
+        if billing._is_missing(exc):
+            raise HTTPException(status_code=404, detail={"code": "not_found"}) from exc
+        raise _provider_error(exc) from exc
+    return {"paid": True, "invoiceId": invoice_id}
+
+
+@admin_router.post("/partner")
+async def admin_partner(body: PartnerRequest):
+    if not 1 <= body.minutesPerMonth <= 1_000_000:
+        raise HTTPException(status_code=400, detail={"code": "invalid_request"})
+    if accounts.get(body.hostId) is None:
+        raise HTTPException(status_code=404, detail={"code": "host_not_found"})
+    await billing.set_partner(body.hostId, body.minutesPerMonth, body.byok, datetime.now(timezone.utc))
+    return {"hostId": body.hostId, "planId": "partner", "minutesPerMonth": body.minutesPerMonth,
+            "byok": body.byok}
+
+
+router.include_router(admin_router)

@@ -78,6 +78,8 @@ class Host:
     deleted_at: Optional[datetime] = None
     signup_ip_hash: Optional[str] = None
     password_changed_at: Optional[datetime] = None
+    custom_allowance_minutes: Optional[int] = None  # Partner plan, set by an admin
+    byok: bool = False
 
 
 @dataclass
@@ -406,6 +408,8 @@ class AccountDirectory:
                 deleted_at=_utc(_row_get(row, "deleted_at")),
                 signup_ip_hash=_row_get(row, "signup_ip_hash"),
                 password_changed_at=_utc(_row_get(row, "password_changed_at")),
+                custom_allowance_minutes=_row_get(row, "custom_allowance_minutes"),
+                byok=bool(_row_get(row, "byok")),
             )
             self.hosts[host.id] = host
             if host.deleted_at is None:
@@ -743,6 +747,7 @@ class AccountDirectory:
             passes=passes,
             nonprofit=host.nonprofit_status == "approved"
             and (nonprofit_until is None or nonprofit_until > now),
+            custom_allowance_minutes=host.custom_allowance_minutes,
         )
 
     # --- metering (called by metering.Ledger; counters live here, not in the ledger) ---

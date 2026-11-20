@@ -5,6 +5,9 @@ import PublicResults from './components/public-results'
 import LegalPage from './components/legal/LegalPage'
 import AboutPage from './components/about/AboutPage'
 import HostDashboard from './components/host-dashboard'
+import NonprofitForm from './components/account/NonprofitForm'
+import { PartnerPage } from './components/account/PartnerContact'
+import AdminPage from './components/admin'
 import './index.css'
 import './i18n'
 import { initTheme } from './theme'
@@ -66,6 +69,15 @@ function Root() {
   }
   if (path === '/dashboard') {
     return <HostDashboard />
+  }
+  if (path === '/nonprofit') {
+    return <NonprofitForm />
+  }
+  if (path === '/partner') {
+    return <PartnerPage />
+  }
+  if (path === '/admin') {
+    return <AdminPage />
   }
   if (legalDoc) {
     return <LegalPage doc={legalDoc} />

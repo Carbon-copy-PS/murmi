@@ -68,6 +68,8 @@ class FakeStripeGateway:
         self.cancelled = []
         self.portals = []
         self.customers_created = []
+        self.invoice_subscriptions = []
+        self.paid_invoices = []
 
     def price_id(self, lookup_key):
         return f"price_{lookup_key}"
@@ -123,6 +125,21 @@ class FakeStripeGateway:
 
     def cancel_subscription(self, sub_id):
         self.cancelled.append(sub_id)
+
+    def create_invoice_subscription(self, customer, price_id, days_until_due, metadata):
+        self.invoice_subscriptions.append(dict(customer=customer, price_id=price_id,
+                                               days_until_due=days_until_due, metadata=metadata))
+        sub_id = f"sub_inv_{len(self.invoice_subscriptions)}"
+        lookup = price_id[len("price_"):]
+        sub = make_sub(sub_id, customer, lookup, host_id=metadata.get("host_id"))
+        sub["collection_method"] = "send_invoice"
+        sub["latest_invoice"] = {"id": f"in_{sub_id}", "number": "MURMI-0001"}
+        self.subscriptions[sub_id] = sub
+        return copy.deepcopy(sub)
+
+    def pay_invoice_out_of_band(self, invoice_id):
+        self.paid_invoices.append(invoice_id)
+        return {"id": invoice_id, "status": "paid"}
 
     def construct_event(self, payload, sig):
         return stripe.Webhook.construct_event(payload, sig, WEBHOOK_SECRET).to_dict()
@@ -341,9 +358,10 @@ class CheckoutTests(StripeBillingBase):
         self.assertIsNone(self.gw.checkout_calls[-1]["coupon"])
 
     def test_config_endpoint(self):
+        os.environ.pop("TURNSTILE_SITE_KEY", None)
         r = self.client.get("/api/billing/config")
         self.assertEqual(r.json(), {"publishableKey": "pk_test_123", "annualEnabled": False,
-                                    "pricesIncludeVat": False})
+                                    "pricesIncludeVat": False, "turnstileSiteKey": ""})
 
     def test_portal_returns_url(self):
         self.signup()
@@ -824,6 +842,211 @@ class StripeSetupScriptTests(unittest.TestCase):
         annual = {p["lookup_key"]: p for p in stripe_setup.price_specs(annual=True)}
         self.assertEqual(annual["murmi_pro_yearly"]["unit_amount"], 38900)
         self.assertEqual(annual["murmi_pro_yearly"]["recurring"], {"interval": "year"})
+
+
+ADMIN = {"Authorization": "Bearer admin-secret"}
+APPLICATION = {"orgName": "Citizens Assembly Bern", "registryOrWebsite": "https://example.org",
+               "intendedUse": "Neighbourhood deliberation", "category": "citizen_assembly"}
+
+
+class ProgrammeTests(StripeBillingBase):
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"ADMIN_TOKEN": "admin-secret", "OPS_ALERT_EMAIL": "ops@murmi.test"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def apply(self, **over):
+        return self.client.post("/api/nonprofit/apply", json={**APPLICATION, **over})
+
+    def test_nonprofit_apply_once_pending(self):
+        anon = TestClient(app)
+        self.assertEqual(anon.post("/api/nonprofit/apply", json=APPLICATION).status_code, 401)
+        host_id = self.signup()
+        self.assertEqual(self.apply(category="hobby").status_code, 400)
+        r = self.apply()
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json(), {"status": "pending"})
+        self.assertEqual(accounts.get(host_id).nonprofit_status, "pending")
+        self.assertTrue(any(c.args[0] == "ops@murmi.test" for c in self.mail.await_args_list))
+        r = self.apply()
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.json()["detail"]["code"], "application_pending")
+        self.assertEqual(len(billing.applications), 1)
+
+    def test_admin_requires_token_and_404_when_unset(self):
+        with mock.patch.dict(os.environ, {"ADMIN_TOKEN": ""}):
+            for method, path in (("get", "/api/admin/nonprofit"),
+                                 ("post", "/api/admin/nonprofit/x/decision"),
+                                 ("post", "/api/admin/partner"),
+                                 ("post", "/api/admin/invoice-subscription"),
+                                 ("post", "/api/admin/invoice/in_1/mark-paid")):
+                r = getattr(self.client, method)(path, headers={"Authorization": "Bearer "})
+                self.assertEqual(r.status_code, 404, path)
+        self.assertEqual(self.client.get("/api/admin/nonprofit").status_code, 401)
+        self.assertEqual(self.client.get(
+            "/api/admin/nonprofit", headers={"Authorization": "Bearer nope"}).status_code, 401)
+        self.assertEqual(self.client.get(
+            "/api/admin/nonprofit", headers={"Authorization": "admin-secret"}).status_code, 401)
+        r = self.client.get("/api/admin/nonprofit", headers=ADMIN)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["applications"], [])
+
+    def test_approve_applies_coupon_to_existing_sub_and_sets_until(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        self.assertEqual(self.apply().status_code, 200)
+        listed = self.client.get("/api/admin/nonprofit", headers=ADMIN).json()["applications"]
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["email"], "owner@example.com")
+        app_id = listed[0]["id"]
+        r = self.client.post(f"/api/admin/nonprofit/{app_id}/decision", headers=ADMIN,
+                             json={"approve": True, "note": "ok"})
+        self.assertEqual(r.status_code, 200, r.text)
+        host = accounts.get(host_id)
+        self.assertEqual(host.nonprofit_status, "approved")
+        delta = host.nonprofit_until - datetime.now(timezone.utc)
+        self.assertAlmostEqual(delta.total_seconds(), 365 * 86400, delta=120)
+        self.assertEqual(self.gw.coupons, [("sub_1", "murmi_nonprofit_50")])
+        self.assertTrue(any(c.args[0] == "owner@example.com" for c in self.mail.await_args_list))
+        self.assertEqual(self.me()["nonprofitStatus"], "approved")
+        # decided applications leave the pending list, and cannot be decided twice
+        self.assertEqual(self.client.get("/api/admin/nonprofit", headers=ADMIN).json()["applications"], [])
+        r = self.client.post(f"/api/admin/nonprofit/{app_id}/decision", headers=ADMIN,
+                             json={"approve": False, "note": ""})
+        self.assertEqual(r.status_code, 409)
+        # reject path
+        other = TestClient(app)
+        self.signup("two@example.com", client=other)
+        other.post("/api/nonprofit/apply", json=APPLICATION)
+        app2 = self.client.get("/api/admin/nonprofit", headers=ADMIN).json()["applications"][0]["id"]
+        r = self.client.post(f"/api/admin/nonprofit/{app2}/decision", headers=ADMIN,
+                             json={"approve": False, "note": "not eligible"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.gw.coupons, [("sub_1", "murmi_nonprofit_50")])
+        self.assertTrue(any("not eligible" in c.args[2] for c in self.mail.await_args_list))
+
+    def test_renewal_reminder_30_days_before(self):
+        host_id = self.signup()
+        host = accounts.get(host_id)
+        now = datetime.now(timezone.utc)
+        host.nonprofit_status = "approved"
+        host.nonprofit_until = now + timedelta(days=40)
+        self.assertEqual(asyncio.run(billing.run_nonprofit_reminders(now)), 0)
+        host.nonprofit_until = now + timedelta(days=29)
+        self.mail.reset_mock()
+        self.assertEqual(asyncio.run(billing.run_nonprofit_reminders(now)), 1)
+        self.assertEqual(self.mail.await_args.args[0], "owner@example.com")
+        self.assertIn("/nonprofit", self.mail.await_args.args[2])
+        self.assertEqual(asyncio.run(billing.run_nonprofit_reminders(now + timedelta(hours=1))), 0)
+        host.nonprofit_until = now - timedelta(days=1)  # expired: no reminder
+        host.nonprofit_status = "approved"
+        self.assertEqual(asyncio.run(billing.run_nonprofit_reminders(now + timedelta(days=2))), 0)
+
+    def test_invoice_subscription_uses_send_invoice(self):
+        from types import SimpleNamespace
+
+        from backend.app.stripe_gateway import LiveStripeGateway
+
+        client = mock.MagicMock()
+        client.v1.subscriptions.create.return_value = stripe.StripeObject.construct_from(
+            {"id": "sub_x", "items": {"data": []}}, "k")
+        LiveStripeGateway("sk_test_x", client=client).create_invoice_subscription(
+            "cus_1", "price_1", 30, {"host_id": "h1"})
+        params = client.v1.subscriptions.create.call_args.kwargs["params"]
+        self.assertEqual(params["collection_method"], "send_invoice")
+        self.assertEqual(params["days_until_due"], 30)
+        self.assertEqual(params["metadata"], {"host_id": "h1"})
+        self.assertEqual(params["items"], [{"price": "price_1"}])
+        client.v1.invoices.pay.return_value = stripe.StripeObject.construct_from({"id": "in_1"}, "k")
+        LiveStripeGateway("sk_test_x", client=client).pay_invoice_out_of_band("in_1")
+        self.assertEqual(client.v1.invoices.pay.call_args.kwargs["params"], {"paid_out_of_band": True})
+
+        host_id = self.signup()
+        r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                             json={"hostId": host_id, "plan": "organisation", "daysUntilDue": 30})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["invoiceId"], "in_sub_inv_1")
+        call = self.gw.invoice_subscriptions[0]
+        self.assertEqual(call["price_id"], "price_murmi_organisation_monthly")
+        self.assertEqual(call["days_until_due"], 30)
+        self.assertEqual(call["metadata"]["host_id"], host_id)
+        self.assertEqual(accounts.subscriptions[host_id].plan_id, "organisation")
+        self.assertEqual(self.me()["planId"], "organisation")
+        bad = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                               json={"hostId": host_id, "plan": "pro", "daysUntilDue": 30})
+        self.assertEqual(bad.status_code, 400)
+        missing = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                                   json={"hostId": "nope", "plan": "organisation", "daysUntilDue": 30})
+        self.assertEqual(missing.status_code, 404)
+        r = self.client.post("/api/admin/invoice/in_sub_inv_1/mark-paid", headers=ADMIN)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.gw.paid_invoices, ["in_sub_inv_1"])
+        self.assertEqual(self.client.post("/api/admin/invoice/bad id/mark-paid", headers=ADMIN).status_code, 404)
+
+    def test_partner_custom_allowance(self):
+        host_id = self.signup()
+        r = self.client.post("/api/admin/partner", headers=ADMIN,
+                             json={"hostId": host_id, "minutesPerMonth": 6000, "byok": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        host = accounts.get(host_id)
+        self.assertEqual(host.custom_allowance_minutes, 6000)
+        self.assertTrue(host.byok)
+        row = accounts.subscriptions[host_id]
+        self.assertEqual((row.plan_id, row.status, row.stripe_subscription_id), ("partner", "active", None))
+        self.assertEqual(accounts.state(host_id, datetime.now(timezone.utc)).custom_allowance_minutes, 6000)
+        me = self.me()
+        self.assertEqual(me["planId"], "partner")
+        self.assertEqual(me["minutesLeft"] - me["trialMinutesLeft"], 6000)
+        self.assertEqual(self.client.post("/api/admin/partner", headers=ADMIN,
+                         json={"hostId": host_id, "minutesPerMonth": 0, "byok": False}).status_code, 400)
+        # the monthly roll resets usage without any Stripe event
+        row.seconds_used = 600
+        later = row.period_end + timedelta(minutes=1)
+        self.assertEqual(asyncio.run(billing.roll_partner_periods(later)), 1)
+        self.assertEqual(row.seconds_used, 0)
+        self.assertGreater(row.period_end, later)
+        self.assertEqual(asyncio.run(billing.roll_partner_periods(later)), 0)
+        # a later Stripe event for an invoice-billed partner keeps the partner plan
+        sub = make_sub("sub_p", "cus_x", "murmi_organisation_monthly")
+        row.stripe_subscription_id = "sub_p"
+        asyncio.run(billing.apply_stripe_state(host_id, sub, later))
+        self.assertEqual(row.plan_id, "partner")
+
+
+class PartnerContactTests(StripeBillingBase):
+    BODY = {"name": "Ada", "org": "Lab", "email": "ada@example.org", "message": "Hello",
+            "interest": "protocol", "turnstileToken": "tok"}
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"OPS_ALERT_EMAIL": "ops@murmi.test"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_partner_contact_requires_turnstile(self):
+        with mock.patch.dict(os.environ, {"TURNSTILE_SECRET_KEY": "secret"}):
+            r = self.client.post("/api/partner/contact", json={**self.BODY, "turnstileToken": None})
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.json()["detail"]["code"], "turnstile_failed")
+            self.assertFalse(self.mail.await_count)
+            with mock.patch("backend.app.routes_billing.verify_turnstile",
+                            mock.AsyncMock(return_value=True)):
+                r = self.client.post("/api/partner/contact", json=self.BODY)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.mail.await_args.args[0], "ops@murmi.test")
+        self.assertIn("protocol", self.mail.await_args.args[2])
+        # dev (no secret): no check, but the interest is validated
+        r = self.client.post("/api/partner/contact", json={**self.BODY, "interest": "other"})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post("/api/partner/contact", json={**self.BODY, "email": "nope"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_config_exposes_turnstile_site_key(self):
+        with mock.patch.dict(os.environ, {"TURNSTILE_SITE_KEY": "0xSITE"}):
+            self.assertEqual(self.client.get("/api/billing/config").json()["turnstileSiteKey"], "0xSITE")
+        with mock.patch.dict(os.environ, {"TURNSTILE_SITE_KEY": ""}):
+            self.assertEqual(self.client.get("/api/billing/config").json()["turnstileSiteKey"], "")
 
 
 if __name__ == "__main__":

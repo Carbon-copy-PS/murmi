@@ -10495,3 +10495,31 @@ body:has(.modal-backdrop) {
     font-size: 1.25rem;
   }
 }
+
+/* ===== Nonprofit, partner and admin pages ===== */
+.programme-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 2rem 1.25rem 3rem;
+  color: var(--ds-text);
+}
+.programme-page h1 { font-size: 1.6rem; font-weight: 800; }
+.programme-page h2 { font-size: 1.05rem; font-weight: 700; }
+.programme-lead { font-size: 1.05rem; color: var(--ds-text); }
+.programme-note { font-size: 0.85rem; color: var(--ds-text-muted); }
+.programme-form { display: flex; flex-direction: column; gap: 0.9rem; }
+.programme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--ds-border);
+  border-radius: 12px;
+  background: var(--ds-surface);
+}
+.programme-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.programme-application { display: flex; flex-direction: column; gap: 0.4rem; padding-top: 0.75rem; border-top: 1px solid var(--ds-border); }
+.programme-actions { display: flex; gap: 0.5rem; }
+.programme-check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
+.programme-check input { width: auto; }

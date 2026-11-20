@@ -201,6 +201,9 @@ class HostRow(Base):
     signup_ip_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     # Cookies issued before this instant are rejected (password reset, deletion).
     password_changed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Partner plan: minutes per month agreed manually, and whether the partner brings its own key.
+    custom_allowance_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    byok: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class SubscriptionRow(Base):
@@ -549,6 +552,14 @@ class Database:
             await conn.execute(text(
                 "ALTER TABLE hosts "
                 "ADD COLUMN IF NOT EXISTS password_changed_at timestamptz"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS custom_allowance_minutes integer"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS byok boolean NOT NULL DEFAULT false"
             ))
             await conn.execute(text(
                 "ALTER TABLE subscriptions "
@@ -1271,6 +1282,7 @@ class Database:
         "email", "password_hash", "canonical_email", "email_verified_at",
         "stripe_customer_id", "nonprofit_status", "nonprofit_until", "trial_seconds_used",
         "grace_seconds_used", "brand_logo_url", "deleted_at", "signup_ip_hash", "password_changed_at",
+        "custom_allowance_minutes", "byok",
     )
     _SUB_FIELDS = (
         "plan_id", "status", "period_start", "period_end", "stripe_subscription_id",
@@ -1306,6 +1318,33 @@ class Database:
                 .on_conflict_do_update(index_elements=["host_id"], set_=values)
             )
             await db.commit()
+
+    _APPLICATION_FIELDS = (
+        "host_id", "org_name", "registry_or_website", "intended_use", "category", "status",
+        "created_at", "reviewed_at", "reviewer_note",
+    )
+
+    async def save_nonprofit_application(self, application):
+        if not self.enabled or application is None:
+            return
+        values = {name: getattr(application, name) for name in self._APPLICATION_FIELDS}
+        async with self._sessionmaker() as db:
+            await db.execute(
+                pg_insert(NonprofitApplicationRow)
+                .values(id=application.id, **values)
+                .on_conflict_do_update(index_elements=["id"], set_=values)
+            )
+            await db.commit()
+
+    async def load_nonprofit_applications(self) -> list[dict]:
+        if not self.enabled:
+            return []
+        async with self._sessionmaker() as db:
+            rows = (await db.execute(select(NonprofitApplicationRow))).scalars().all()
+            return [
+                {"id": r.id, **{name: getattr(r, name) for name in self._APPLICATION_FIELDS}}
+                for r in rows
+            ]
 
     async def save_event_pass(self, event_pass):
         if not self.enabled or event_pass is None:

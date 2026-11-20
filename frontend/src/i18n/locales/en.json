@@ -662,5 +662,100 @@
       "no_plan": "Choose a plan before hosting.",
       "create": "Could not create the session."
     }
+  },
+  "nonprofit": {
+    "title": "Nonprofit and research programme",
+    "lead": "Nonprofit, school or research project? Get 50% off.",
+    "review": "Applications are reviewed manually within a few working days.",
+    "scope": "The discount applies to Community, Pro and Organisation for one year. It does not apply to the Event Pass.",
+    "orgName": "Organisation name",
+    "registry": "Registry entry or website",
+    "intendedUse": "How will you use Murmi?",
+    "category": "Type of organisation",
+    "categories": {
+      "association": "Association",
+      "foundation": "Foundation",
+      "school": "School",
+      "university": "University",
+      "citizen_assembly": "Citizens' assembly",
+      "participatory_democracy": "Participatory democracy",
+      "research": "Research project"
+    },
+    "submit": "Send application",
+    "submitting": "Sending…",
+    "pendingTitle": "Application received",
+    "pendingBody": "We will email you once it has been reviewed. You do not need to do anything else.",
+    "approvedUntil": "Your discount is approved until {{date}}.",
+    "renewHint": "You can re-confirm your details below to keep it for another year.",
+    "signIn": "Sign in to apply for the programme.",
+    "signInLink": "Go to the dashboard",
+    "checking": "Checking your account…",
+    "errors": {
+      "application_pending": "You already have an application under review.",
+      "invalid_application": "Please check the highlighted details and try again.",
+      "auth_required": "Sign in to apply.",
+      "network": "Could not reach the server. Try again."
+    }
+  },
+  "partner": {
+    "title": "Partner with Murmi",
+    "lead": "Tell us what you have in mind and we will get back to you by email.",
+    "name": "Your name",
+    "org": "Organisation",
+    "email": "Email",
+    "message": "Message",
+    "interest": "What are you interested in?",
+    "interests": {
+      "protocol": "Protocol",
+      "sponsored_feature": "Sponsored feature",
+      "facilitation": "Facilitation",
+      "self_hosting": "Self-hosting",
+      "sla": "Service level agreement",
+      "ai_hours": "AI discussion hours"
+    },
+    "submit": "Send message",
+    "sending": "Sending…",
+    "sentTitle": "Message sent",
+    "sentBody": "Thank you. We will reply by email.",
+    "errors": {
+      "turnstile_failed": "The spam check failed. Reload the page and try again.",
+      "invalid_contact": "Please check your details and try again.",
+      "too_many_requests": "Too many messages from this connection. Try again later.",
+      "network": "Could not reach the server. Try again."
+    }
+  },
+  "admin": {
+    "title": "Admin",
+    "keyLabel": "Admin key",
+    "load": "Open",
+    "signOut": "Sign out",
+    "pendingTitle": "Pending nonprofit applications",
+    "none": "No applications are waiting.",
+    "approve": "Approve",
+    "reject": "Reject",
+    "note": "Note to the organiser (optional)",
+    "decided": "Decision saved.",
+    "invoiceTitle": "Invoice subscription",
+    "hostId": "Host id",
+    "plan": "Plan",
+    "daysUntilDue": "Days until due",
+    "invoiceCreate": "Create invoice subscription",
+    "invoiceCreated": "Created. Invoice {{invoice}}.",
+    "markPaidTitle": "Mark an invoice as paid",
+    "invoiceId": "Stripe invoice id",
+    "markPaid": "Mark as paid",
+    "markedPaid": "Invoice marked as paid.",
+    "partnerTitle": "Partner plan",
+    "minutes": "Minutes per month",
+    "byok": "Brings their own AI key",
+    "partnerSave": "Set partner plan",
+    "partnerSaved": "Partner plan saved.",
+    "errors": {
+      "admin_unauthorized": "The admin key is not correct.",
+      "not_found": "Not found.",
+      "host_not_found": "No host with that id.",
+      "failed": "That did not work. Check the details and try again.",
+      "network": "Could not reach the server. Try again."
+    }
   }
 }

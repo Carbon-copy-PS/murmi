@@ -662,5 +662,100 @@
       "no_plan": "主持前請先選擇方案。",
       "create": "無法建立場次。"
     }
+  },
+  "nonprofit": {
+    "title": "非營利與研究計畫",
+    "lead": "非營利組織、學校或研究計畫？享 5 折優惠。",
+    "review": "申請會在幾個工作天內由人工審核。",
+    "scope": "優惠適用於 Community、Pro 與 Organisation 方案，為期一年，不適用於活動通行證。",
+    "orgName": "組織名稱",
+    "registry": "登記資料或網站",
+    "intendedUse": "你打算如何使用 Murmi？",
+    "category": "組織類型",
+    "categories": {
+      "association": "協會",
+      "foundation": "基金會",
+      "school": "學校",
+      "university": "大學",
+      "citizen_assembly": "公民議會",
+      "participatory_democracy": "參與式民主",
+      "research": "研究計畫"
+    },
+    "submit": "送出申請",
+    "submitting": "送出中…",
+    "pendingTitle": "已收到申請",
+    "pendingBody": "審核完成後我們會以電子郵件通知你，你不需要再做任何事。",
+    "approvedUntil": "你的優惠已核准，有效至 {{date}}。",
+    "renewHint": "你可以在下方重新確認資料，以再延長一年。",
+    "signIn": "請登入後再申請此計畫。",
+    "signInLink": "前往儀表板",
+    "checking": "正在檢查你的帳號…",
+    "errors": {
+      "application_pending": "你已有一份正在審核的申請。",
+      "invalid_application": "請檢查標示的欄位後再試一次。",
+      "auth_required": "請先登入再申請。",
+      "network": "無法連線到伺服器，請再試一次。"
+    }
+  },
+  "partner": {
+    "title": "成為 Murmi 的夥伴",
+    "lead": "告訴我們你的想法，我們會以電子郵件回覆。",
+    "name": "你的姓名",
+    "org": "組織",
+    "email": "電子郵件",
+    "message": "訊息",
+    "interest": "你感興趣的項目",
+    "interests": {
+      "protocol": "協定",
+      "sponsored_feature": "贊助功能",
+      "facilitation": "引導服務",
+      "self_hosting": "自行架設",
+      "sla": "服務水準協議（SLA）",
+      "ai_hours": "AI 討論時數"
+    },
+    "submit": "送出訊息",
+    "sending": "送出中…",
+    "sentTitle": "訊息已送出",
+    "sentBody": "謝謝，我們會以電子郵件回覆。",
+    "errors": {
+      "turnstile_failed": "垃圾訊息檢查未通過，請重新載入頁面後再試。",
+      "invalid_contact": "請檢查你的資料後再試一次。",
+      "too_many_requests": "此連線的訊息過多，請稍後再試。",
+      "network": "無法連線到伺服器，請再試一次。"
+    }
+  },
+  "admin": {
+    "title": "管理",
+    "keyLabel": "管理金鑰",
+    "load": "開啟",
+    "signOut": "登出",
+    "pendingTitle": "待審核的非營利申請",
+    "none": "目前沒有待審核的申請。",
+    "approve": "核准",
+    "reject": "拒絕",
+    "note": "給主辦人的備註（選填）",
+    "decided": "決定已儲存。",
+    "invoiceTitle": "發票訂閱",
+    "hostId": "主辦人 ID",
+    "plan": "方案",
+    "daysUntilDue": "付款期限（天）",
+    "invoiceCreate": "建立發票訂閱",
+    "invoiceCreated": "已建立。發票 {{invoice}}。",
+    "markPaidTitle": "將發票標記為已付款",
+    "invoiceId": "Stripe 發票 ID",
+    "markPaid": "標記為已付款",
+    "markedPaid": "發票已標記為已付款。",
+    "partnerTitle": "夥伴方案",
+    "minutes": "每月分鐘數",
+    "byok": "自備 AI 金鑰",
+    "partnerSave": "設定夥伴方案",
+    "partnerSaved": "夥伴方案已儲存。",
+    "errors": {
+      "admin_unauthorized": "管理金鑰不正確。",
+      "not_found": "找不到。",
+      "host_not_found": "找不到該 ID 的主辦人。",
+      "failed": "操作失敗，請檢查資料後再試一次。",
+      "network": "無法連線到伺服器，請再試一次。"
+    }
   }
 }

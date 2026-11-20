@@ -48,6 +48,12 @@ class StripeGateway(Protocol):
 
     def cancel_subscription(self, sub_id: str) -> None: ...
 
+    def create_invoice_subscription(
+        self, customer: str, price_id: str, days_until_due: int, metadata: dict
+    ) -> dict: ...
+
+    def pay_invoice_out_of_band(self, invoice_id: str) -> dict: ...
+
     def construct_event(self, payload: bytes, sig: str) -> dict: ...
 
 
@@ -246,6 +252,23 @@ class LiveStripeGateway:
 
     def apply_coupon(self, sub_id: str, coupon: str) -> None:
         self.client.v1.subscriptions.update(sub_id, params={"discounts": [{"coupon": coupon}]})
+
+    def create_invoice_subscription(
+        self, customer: str, price_id: str, days_until_due: int, metadata: dict
+    ) -> dict:
+        """Invoice billing (no card): Stripe emails an invoice each period, due in
+        `days_until_due` days. Swiss QR-bills are issued outside Stripe (see the runbook)."""
+        return _plain(self.client.v1.subscriptions.create(params={
+            "customer": customer,
+            "items": [{"price": price_id}],
+            "collection_method": "send_invoice",
+            "days_until_due": int(days_until_due),
+            "metadata": dict(metadata),
+            "expand": ["latest_invoice"],
+        }))
+
+    def pay_invoice_out_of_band(self, invoice_id: str) -> dict:
+        return _plain(self.client.v1.invoices.pay(invoice_id, params={"paid_out_of_band": True}))
 
     def cancel_subscription(self, sub_id: str) -> None:
         try:

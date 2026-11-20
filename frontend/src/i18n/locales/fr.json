@@ -662,5 +662,100 @@
       "no_plan": "Choisissez un forfait avant d’animer.",
       "create": "Impossible de créer la session."
     }
+  },
+  "nonprofit": {
+    "title": "Programme associations et recherche",
+    "lead": "Association, école ou projet de recherche ? Obtenez 50 % de réduction.",
+    "review": "Les demandes sont examinées manuellement sous quelques jours ouvrables.",
+    "scope": "La réduction s'applique pendant un an à Community, Pro et Organisation. Elle ne s'applique pas à l'Event Pass.",
+    "orgName": "Nom de l'organisation",
+    "registry": "Inscription au registre ou site web",
+    "intendedUse": "Comment utiliserez-vous Murmi ?",
+    "category": "Type d'organisation",
+    "categories": {
+      "association": "Association",
+      "foundation": "Fondation",
+      "school": "École",
+      "university": "Université",
+      "citizen_assembly": "Assemblée citoyenne",
+      "participatory_democracy": "Démocratie participative",
+      "research": "Projet de recherche"
+    },
+    "submit": "Envoyer la demande",
+    "submitting": "Envoi…",
+    "pendingTitle": "Demande reçue",
+    "pendingBody": "Nous vous écrirons une fois la demande examinée. Vous n'avez rien d'autre à faire.",
+    "approvedUntil": "Votre réduction est approuvée jusqu'au {{date}}.",
+    "renewHint": "Vous pouvez confirmer vos informations ci-dessous pour la conserver une année de plus.",
+    "signIn": "Connectez-vous pour déposer une demande.",
+    "signInLink": "Aller au tableau de bord",
+    "checking": "Vérification de votre compte…",
+    "errors": {
+      "application_pending": "Vous avez déjà une demande en cours d'examen.",
+      "invalid_application": "Vérifiez les champs signalés et réessayez.",
+      "auth_required": "Connectez-vous pour déposer une demande.",
+      "network": "Le serveur est injoignable. Réessayez."
+    }
+  },
+  "partner": {
+    "title": "Devenir partenaire de Murmi",
+    "lead": "Dites-nous ce que vous avez en tête, nous vous répondrons par e-mail.",
+    "name": "Votre nom",
+    "org": "Organisation",
+    "email": "E-mail",
+    "message": "Message",
+    "interest": "Qu'est-ce qui vous intéresse ?",
+    "interests": {
+      "protocol": "Protocole",
+      "sponsored_feature": "Fonctionnalité sponsorisée",
+      "facilitation": "Facilitation",
+      "self_hosting": "Auto-hébergement",
+      "sla": "Accord de niveau de service (SLA)",
+      "ai_hours": "Heures de discussion avec IA"
+    },
+    "submit": "Envoyer le message",
+    "sending": "Envoi…",
+    "sentTitle": "Message envoyé",
+    "sentBody": "Merci. Nous répondrons par e-mail.",
+    "errors": {
+      "turnstile_failed": "La vérification anti-spam a échoué. Rechargez la page et réessayez.",
+      "invalid_contact": "Vérifiez vos informations et réessayez.",
+      "too_many_requests": "Trop de messages depuis cette connexion. Réessayez plus tard.",
+      "network": "Le serveur est injoignable. Réessayez."
+    }
+  },
+  "admin": {
+    "title": "Admin",
+    "keyLabel": "Clé d'administration",
+    "load": "Ouvrir",
+    "signOut": "Se déconnecter",
+    "pendingTitle": "Demandes en attente",
+    "none": "Aucune demande en attente.",
+    "approve": "Approuver",
+    "reject": "Refuser",
+    "note": "Note pour l'organisateur (facultatif)",
+    "decided": "Décision enregistrée.",
+    "invoiceTitle": "Abonnement sur facture",
+    "hostId": "ID de l'hôte",
+    "plan": "Plan",
+    "daysUntilDue": "Délai de paiement en jours",
+    "invoiceCreate": "Créer l'abonnement sur facture",
+    "invoiceCreated": "Créé. Facture {{invoice}}.",
+    "markPaidTitle": "Marquer une facture comme payée",
+    "invoiceId": "ID de facture Stripe",
+    "markPaid": "Marquer comme payée",
+    "markedPaid": "Facture marquée comme payée.",
+    "partnerTitle": "Plan partenaire",
+    "minutes": "Minutes par mois",
+    "byok": "Apporte sa propre clé IA",
+    "partnerSave": "Définir le plan partenaire",
+    "partnerSaved": "Plan partenaire enregistré.",
+    "errors": {
+      "admin_unauthorized": "La clé d'administration est incorrecte.",
+      "not_found": "Introuvable.",
+      "host_not_found": "Aucun hôte avec cet ID.",
+      "failed": "Cela n'a pas fonctionné. Vérifiez les informations et réessayez.",
+      "network": "Le serveur est injoignable. Réessayez."
+    }
   }
 }

@@ -18,6 +18,7 @@ import hashlib
 import logging
 import os
 from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Optional
 
@@ -117,6 +118,8 @@ def reset_state() -> None:
     _seen_events.clear()
     _last_synced.clear()
     _dunning_sent.clear()
+    applications.clear()
+    _nonprofit_reminded.clear()
 
 
 def register_activation_hook(hook: ActivationHook) -> None:
@@ -297,7 +300,8 @@ async def apply_stripe_state(
             live.past_due_since = None
         if status == "active" and live.status == "past_due" and _lapsed(live, now):
             status = "past_due"  # lapsed or disputed: Free rules until an invoice is paid
-        live.plan_id = plan.id
+        if live.plan_id != "partner":  # a manual Partner row keeps its plan (invoice-billed)
+            live.plan_id = plan.id
         live.status = status
         live.cancel_at_period_end = cancel
         live.pending_plan_id = pending
@@ -635,6 +639,10 @@ async def dunning_loop() -> None:
             await run_dunning(_now())
         except Exception:
             _log.exception("Dunning run failed")
+        try:
+            await run_programme_tasks(_now())
+        except Exception:
+            _log.exception("Programme tasks failed")
         await asyncio.sleep(DUNNING_INTERVAL_SECONDS)
 
 
@@ -702,3 +710,288 @@ def annual_enabled() -> bool:
 
 def webhook_configured() -> bool:
     return bool(webhook_secret())
+
+
+# --- Nonprofit & research programme, Partner, invoice billing -----------------
+
+NONPROFIT_CATEGORIES = (
+    "association", "foundation", "school", "university", "citizen_assembly",
+    "participatory_democracy", "research",
+)
+NONPROFIT_VALID_DAYS = 365
+NONPROFIT_REMINDER_DAYS = 30
+PARTNER_PERIOD_DAYS = 30
+
+
+@dataclass
+class NonprofitApplication:
+    id: str
+    host_id: str
+    org_name: str
+    registry_or_website: str
+    intended_use: str
+    category: Optional[str]
+    created_at: datetime
+    status: str = "pending"  # pending|approved|rejected
+    reviewed_at: Optional[datetime] = None
+    reviewer_note: Optional[str] = None
+
+
+applications: dict[str, NonprofitApplication] = {}
+# (host_id, nonprofit_until iso) -> reminded. In memory, like dunning: a restart inside the
+# window can repeat one reminder, which is harmless.
+_nonprofit_reminded: set[tuple[str, str]] = set()
+
+
+async def restore_applications() -> None:
+    if not accounts._persist:
+        return
+    for row in await accounts.db.load_nonprofit_applications():
+        applications[row["id"]] = NonprofitApplication(
+            id=row["id"], host_id=row["host_id"], org_name=row["org_name"],
+            registry_or_website=row["registry_or_website"], intended_use=row["intended_use"],
+            category=row.get("category"), created_at=_utc(row["created_at"]),
+            status=row.get("status") or "pending", reviewed_at=_utc(row.get("reviewed_at")),
+            reviewer_note=row.get("reviewer_note"),
+        )
+
+
+async def _persist_application(application: NonprofitApplication) -> None:
+    if accounts._persist:
+        await accounts.db.save_nonprofit_application(application)
+
+
+def open_application(host_id: str) -> Optional[NonprofitApplication]:
+    for application in applications.values():
+        if application.host_id == host_id and application.status == "pending":
+            return application
+    return None
+
+
+def latest_application(host_id: str) -> Optional[NonprofitApplication]:
+    mine = [a for a in applications.values() if a.host_id == host_id]
+    return max(mine, key=lambda a: a.created_at) if mine else None
+
+
+def ops_email() -> str:
+    return os.environ.get("OPS_ALERT_EMAIL", "").strip()
+
+
+async def notify_ops(subject: str, text: str) -> None:
+    """Mail the ops inbox (best effort; always logged)."""
+    _log.info("%s: %s", subject, text)
+    to = ops_email()
+    if not to:
+        return
+    try:
+        await mailer.send_mail(to, subject, text)
+    except Exception:
+        _log.exception("Ops mail failed: %s", subject)
+
+
+async def submit_nonprofit_application(
+    host_id: str, org_name: str, registry_or_website: str, intended_use: str, category: str, now: datetime
+) -> Optional[NonprofitApplication]:
+    """None when an application is already open (one at a time)."""
+    host = accounts.get(host_id)
+    if host is None:
+        return None
+    if open_application(host_id) is not None:
+        return None
+    now = _utc(now)
+    application = NonprofitApplication(
+        id="npa_" + hashlib.sha256(f"{host_id}{now.isoformat()}{len(applications)}".encode()).hexdigest()[:24],
+        host_id=host_id, org_name=org_name, registry_or_website=registry_or_website,
+        intended_use=intended_use, category=category, created_at=now,
+    )
+    applications[application.id] = application  # reserved before the awaits
+    if host.nonprofit_status != "approved":  # a re-apply keeps the current discount running
+        host.nonprofit_status = "pending"
+    try:
+        await _persist_application(application)
+        await _persist_host(host)
+    except Exception:
+        applications.pop(application.id, None)
+        raise
+    from .accounts import public_base_url
+
+    await notify_ops(
+        "Murmi: nonprofit application",
+        f"{org_name} ({category}) applied for the nonprofit/research discount.\n"
+        f"Host: {host.email} ({host_id})\nWebsite or registry: {registry_or_website}\n"
+        f"Intended use: {intended_use}\n\nReview: {public_base_url()}/admin",
+    )
+    return application
+
+
+async def decide_nonprofit_application(
+    application_id: str, approve: bool, note: str, now: datetime
+) -> Optional[NonprofitApplication]:
+    """Approve (365-day discount, coupon on an eligible live subscription) or reject.
+    None for an unknown or already decided application."""
+    application = applications.get(application_id)
+    if application is None or application.status != "pending":
+        return None
+    host = accounts.get(application.host_id)
+    now = _utc(now)
+    application.status = "approved" if approve else "rejected"  # claimed before the awaits
+    application.reviewed_at = now
+    application.reviewer_note = note or None
+    if host is not None:
+        if approve:
+            host.nonprofit_status = "approved"
+            host.nonprofit_until = now + timedelta(days=NONPROFIT_VALID_DAYS)
+        elif host.nonprofit_status != "approved":
+            host.nonprofit_status = "rejected"
+    await _persist_application(application)
+    if host is None:
+        return application
+    await _persist_host(host)
+    if approve:
+        sub = accounts.subscriptions.get(host.id)
+        plan = get_plan(sub.plan_id) if sub else None
+        gateway = get_gateway()
+        if (sub is not None and sub.stripe_subscription_id and sub.status not in FINAL_STATUSES
+                and plan is not None and plan.nonprofit_eligible and gateway is not None):
+            try:
+                await _call(gateway.apply_coupon, sub.stripe_subscription_id, NONPROFIT_COUPON)
+            except Exception:
+                _log.exception("Coupon could not be applied to %s", sub.stripe_subscription_id)
+                await notify_ops(
+                    "Murmi: nonprofit coupon failed",
+                    f"Approved {host.email} but the coupon was not applied to "
+                    f"{sub.stripe_subscription_id}. Apply {NONPROFIT_COUPON} in the Stripe Dashboard.",
+                )
+        text = (
+            f"Your nonprofit or research application for {application.org_name} was approved.\n\n"
+            f"The 50% discount applies to Community, Pro and Organisation until "
+            f"{host.nonprofit_until.date().isoformat()}. We will remind you before it ends.\n"
+        )
+        if application.category == "research":
+            text += "Research projects get the discount on the Organisation plan too.\n"
+        subject = "Your Murmi nonprofit application was approved"
+    else:
+        text = (
+            f"We could not approve the nonprofit or research application for {application.org_name} "
+            "this time.\n"
+        )
+        subject = "Your Murmi nonprofit application"
+    if note:
+        text += f"\nNote from the team: {note}\n"
+    try:
+        await mailer.send_mail(host.email, subject, text)
+    except Exception:
+        _log.exception("Decision mail to host %s failed", host.id)
+    return application
+
+
+async def run_nonprofit_reminders(now: datetime) -> int:
+    """Ask organisers to re-confirm 30 days before the discount ends (once per term)."""
+    from .accounts import public_base_url
+
+    now = _utc(now)
+    sent = 0
+    for host in list(accounts.hosts.values()):
+        until = _utc(host.nonprofit_until)
+        if host.deleted_at is not None or host.nonprofit_status != "approved" or until is None:
+            continue
+        if not (timedelta(0) < until - now <= timedelta(days=NONPROFIT_REMINDER_DAYS)):
+            continue
+        key = (host.id, until.isoformat())
+        if key in _nonprofit_reminded:
+            continue
+        _nonprofit_reminded.add(key)
+        try:
+            await mailer.send_mail(
+                host.email,
+                "Your Murmi nonprofit discount ends soon",
+                f"Your 50% nonprofit or research discount ends on {until.date().isoformat()}.\n\n"
+                "To keep it, please re-confirm your details (the form is prefilled):\n"
+                f"{public_base_url()}/nonprofit\n\nNothing is lost if it lapses: your plan and "
+                "sessions stay as they are and the regular price applies at the next renewal.\n",
+            )
+        except Exception:
+            _log.exception("Nonprofit reminder to host %s failed", host.id)
+        sent += 1
+    return sent
+
+
+async def create_invoice_subscription(host_id: str, plan_id: str, days_until_due: int, now: datetime) -> dict:
+    """Invoice billing for `organisation` (Stripe price) or `partner` (billed at the
+    Organisation price; the row becomes Partner once the custom allowance is set)."""
+    host = accounts.get(host_id)
+    if host is None:
+        raise LookupError("host")
+    gateway = _require_gateway()
+    customer = await _call(gateway.ensure_customer, host.id, host.email, host.stripe_customer_id)
+    await set_customer_id(host.id, customer)
+    price_id = await _call(gateway.price_id, PLANS["organisation"].stripe_lookup_key)
+    sub = await _call(
+        gateway.create_invoice_subscription, customer, price_id, days_until_due,
+        {"host_id": host.id, "billing": "invoice", "plan": plan_id},
+    )
+    await apply_stripe_state(host.id, sub, now)
+    if plan_id == "partner":
+        row = accounts.subscriptions.get(host.id)
+        if row is not None and row.stripe_subscription_id == sub.get("id"):
+            row.plan_id = "partner"
+            if not host.custom_allowance_minutes:
+                host.custom_allowance_minutes = PLANS["organisation"].allowance_minutes
+                await _persist_host(host)
+            await _persist_sub(row)
+    invoice = sub.get("latest_invoice")
+    return {
+        "subscriptionId": sub.get("id"),
+        "invoiceId": as_id(invoice),
+        "invoiceNumber": invoice.get("number") if isinstance(invoice, dict) else None,
+        "status": sub.get("status"),
+    }
+
+
+async def set_partner(host_id: str, minutes_per_month: int, byok: bool, now: datetime) -> Subscription:
+    """Manual Partner plan: no Stripe price, status active, a 30-day period that
+    `roll_partner_periods` renews (usage resets monthly, nothing rolls over)."""
+    host = accounts.get(host_id)
+    if host is None:
+        raise LookupError("host")
+    now = _utc(now)
+    host.custom_allowance_minutes = int(minutes_per_month)
+    host.byok = bool(byok)  # only the flag is stored; key storage comes later
+    row = accounts.subscriptions.get(host_id)
+    if row is None:
+        row = Subscription(
+            host_id=host_id, plan_id="partner", status="active",
+            period_start=now, period_end=now + timedelta(days=PARTNER_PERIOD_DAYS),
+        )
+    else:
+        row.plan_id = "partner"
+        row.status = "active"
+        row.past_due_since = None
+        row.cancel_at_period_end = False
+        row.pending_plan_id = None
+    await _persist_host(host)
+    await _persist_sub(row)
+    await _after_activation(host_id)
+    return row
+
+
+async def roll_partner_periods(now: datetime) -> int:
+    """Open the next 30-day period for Partner rows whose period ended and that no
+    Stripe subscription renews."""
+    now = _utc(now)
+    rolled = 0
+    for host_id, row in list(accounts.subscriptions.items()):
+        if row.plan_id != "partner" or row.stripe_subscription_id or row.status != "active":
+            continue
+        end = _utc(row.period_end)
+        if end is not None and end > now:
+            continue
+        ledger.reset_period(host_id, now, now + timedelta(days=PARTNER_PERIOD_DAYS))
+        await _persist_sub(row)
+        rolled += 1
+    return rolled
+
+
+async def run_programme_tasks(now: datetime) -> None:
+    await run_nonprofit_reminders(now)
+    await roll_partner_periods(now)

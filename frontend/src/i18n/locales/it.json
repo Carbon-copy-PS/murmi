@@ -662,5 +662,100 @@
       "no_plan": "Scegli un piano prima di ospitare.",
       "create": "Impossibile creare la sessione."
     }
+  },
+  "nonprofit": {
+    "title": "Programma per no-profit e ricerca",
+    "lead": "Organizzazione no-profit, scuola o progetto di ricerca? Ottieni il 50% di sconto.",
+    "review": "Le richieste vengono esaminate manualmente entro pochi giorni lavorativi.",
+    "scope": "Lo sconto vale per un anno su Community, Pro e Organisation. Non vale per l'Event Pass.",
+    "orgName": "Nome dell'organizzazione",
+    "registry": "Iscrizione a un registro o sito web",
+    "intendedUse": "Come userai Murmi?",
+    "category": "Tipo di organizzazione",
+    "categories": {
+      "association": "Associazione",
+      "foundation": "Fondazione",
+      "school": "Scuola",
+      "university": "Università",
+      "citizen_assembly": "Assemblea cittadina",
+      "participatory_democracy": "Democrazia partecipativa",
+      "research": "Progetto di ricerca"
+    },
+    "submit": "Invia la richiesta",
+    "submitting": "Invio…",
+    "pendingTitle": "Richiesta ricevuta",
+    "pendingBody": "Ti scriveremo via e-mail dopo l'esame. Non devi fare altro.",
+    "approvedUntil": "Il tuo sconto è approvato fino al {{date}}.",
+    "renewHint": "Puoi riconfermare i tuoi dati qui sotto per mantenerlo un altro anno.",
+    "signIn": "Accedi per presentare la richiesta.",
+    "signInLink": "Vai alla dashboard",
+    "checking": "Verifica del tuo account…",
+    "errors": {
+      "application_pending": "Hai già una richiesta in esame.",
+      "invalid_application": "Controlla i campi evidenziati e riprova.",
+      "auth_required": "Accedi per presentare la richiesta.",
+      "network": "Impossibile raggiungere il server. Riprova."
+    }
+  },
+  "partner": {
+    "title": "Diventa partner di Murmi",
+    "lead": "Raccontaci la tua idea: ti risponderemo via e-mail.",
+    "name": "Il tuo nome",
+    "org": "Organizzazione",
+    "email": "E-mail",
+    "message": "Messaggio",
+    "interest": "Di cosa ti interessi?",
+    "interests": {
+      "protocol": "Protocollo",
+      "sponsored_feature": "Funzione sponsorizzata",
+      "facilitation": "Facilitazione",
+      "self_hosting": "Self-hosting",
+      "sla": "Accordo sul livello di servizio (SLA)",
+      "ai_hours": "Ore di discussione con IA"
+    },
+    "submit": "Invia il messaggio",
+    "sending": "Invio…",
+    "sentTitle": "Messaggio inviato",
+    "sentBody": "Grazie. Risponderemo via e-mail.",
+    "errors": {
+      "turnstile_failed": "Il controllo anti-spam non è riuscito. Ricarica la pagina e riprova.",
+      "invalid_contact": "Controlla i tuoi dati e riprova.",
+      "too_many_requests": "Troppi messaggi da questa connessione. Riprova più tardi.",
+      "network": "Impossibile raggiungere il server. Riprova."
+    }
+  },
+  "admin": {
+    "title": "Admin",
+    "keyLabel": "Chiave di amministrazione",
+    "load": "Apri",
+    "signOut": "Esci",
+    "pendingTitle": "Richieste in attesa",
+    "none": "Nessuna richiesta in attesa.",
+    "approve": "Approva",
+    "reject": "Rifiuta",
+    "note": "Nota per l'organizzatore (facoltativa)",
+    "decided": "Decisione salvata.",
+    "invoiceTitle": "Abbonamento con fattura",
+    "hostId": "ID host",
+    "plan": "Piano",
+    "daysUntilDue": "Giorni per il pagamento",
+    "invoiceCreate": "Crea l'abbonamento con fattura",
+    "invoiceCreated": "Creato. Fattura {{invoice}}.",
+    "markPaidTitle": "Segna una fattura come pagata",
+    "invoiceId": "ID fattura Stripe",
+    "markPaid": "Segna come pagata",
+    "markedPaid": "Fattura segnata come pagata.",
+    "partnerTitle": "Piano partner",
+    "minutes": "Minuti al mese",
+    "byok": "Porta la propria chiave IA",
+    "partnerSave": "Imposta il piano partner",
+    "partnerSaved": "Piano partner salvato.",
+    "errors": {
+      "admin_unauthorized": "La chiave di amministrazione non è corretta.",
+      "not_found": "Non trovato.",
+      "host_not_found": "Nessun host con questo ID.",
+      "failed": "Non ha funzionato. Controlla i dati e riprova.",
+      "network": "Impossibile raggiungere il server. Riprova."
+    }
   }
 }

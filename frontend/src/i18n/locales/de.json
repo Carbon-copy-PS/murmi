@@ -662,5 +662,100 @@
       "no_plan": "Wähle einen Plan, bevor du hostest.",
       "create": "Die Sitzung konnte nicht erstellt werden."
     }
+  },
+  "nonprofit": {
+    "title": "Programm für Non-Profits und Forschung",
+    "lead": "Non-Profit, Schule oder Forschungsprojekt? 50 % Rabatt.",
+    "review": "Anträge werden innerhalb weniger Arbeitstage manuell geprüft.",
+    "scope": "Der Rabatt gilt ein Jahr lang für Community, Pro und Organisation. Er gilt nicht für den Event Pass.",
+    "orgName": "Name der Organisation",
+    "registry": "Registereintrag oder Website",
+    "intendedUse": "Wie wirst du Murmi einsetzen?",
+    "category": "Art der Organisation",
+    "categories": {
+      "association": "Verein",
+      "foundation": "Stiftung",
+      "school": "Schule",
+      "university": "Universität",
+      "citizen_assembly": "Bürgerrat",
+      "participatory_democracy": "Partizipative Demokratie",
+      "research": "Forschungsprojekt"
+    },
+    "submit": "Antrag senden",
+    "submitting": "Wird gesendet…",
+    "pendingTitle": "Antrag erhalten",
+    "pendingBody": "Wir melden uns per E-Mail, sobald er geprüft ist. Du musst nichts weiter tun.",
+    "approvedUntil": "Dein Rabatt ist bis {{date}} bewilligt.",
+    "renewHint": "Du kannst deine Angaben unten bestätigen, um ihn ein weiteres Jahr zu behalten.",
+    "signIn": "Melde dich an, um dich für das Programm zu bewerben.",
+    "signInLink": "Zum Dashboard",
+    "checking": "Dein Konto wird geprüft…",
+    "errors": {
+      "application_pending": "Du hast bereits einen Antrag in Prüfung.",
+      "invalid_application": "Bitte prüfe die markierten Angaben und versuche es erneut.",
+      "auth_required": "Melde dich an, um dich zu bewerben.",
+      "network": "Der Server ist nicht erreichbar. Versuche es erneut."
+    }
+  },
+  "partner": {
+    "title": "Partner von Murmi werden",
+    "lead": "Erzähl uns, was du vorhast. Wir melden uns per E-Mail.",
+    "name": "Dein Name",
+    "org": "Organisation",
+    "email": "E-Mail",
+    "message": "Nachricht",
+    "interest": "Woran bist du interessiert?",
+    "interests": {
+      "protocol": "Protokoll",
+      "sponsored_feature": "Gesponserte Funktion",
+      "facilitation": "Moderation",
+      "self_hosting": "Self-Hosting",
+      "sla": "Servicevereinbarung (SLA)",
+      "ai_hours": "KI-Diskussionsstunden"
+    },
+    "submit": "Nachricht senden",
+    "sending": "Wird gesendet…",
+    "sentTitle": "Nachricht gesendet",
+    "sentBody": "Danke. Wir antworten per E-Mail.",
+    "errors": {
+      "turnstile_failed": "Die Spam-Prüfung ist fehlgeschlagen. Lade die Seite neu und versuche es erneut.",
+      "invalid_contact": "Bitte prüfe deine Angaben und versuche es erneut.",
+      "too_many_requests": "Zu viele Nachrichten von dieser Verbindung. Versuche es später erneut.",
+      "network": "Der Server ist nicht erreichbar. Versuche es erneut."
+    }
+  },
+  "admin": {
+    "title": "Admin",
+    "keyLabel": "Admin-Schlüssel",
+    "load": "Öffnen",
+    "signOut": "Abmelden",
+    "pendingTitle": "Offene Non-Profit-Anträge",
+    "none": "Keine Anträge warten auf Prüfung.",
+    "approve": "Bewilligen",
+    "reject": "Ablehnen",
+    "note": "Hinweis an die Organisatorin (optional)",
+    "decided": "Entscheid gespeichert.",
+    "invoiceTitle": "Abo auf Rechnung",
+    "hostId": "Host-ID",
+    "plan": "Plan",
+    "daysUntilDue": "Zahlungsfrist in Tagen",
+    "invoiceCreate": "Abo auf Rechnung erstellen",
+    "invoiceCreated": "Erstellt. Rechnung {{invoice}}.",
+    "markPaidTitle": "Rechnung als bezahlt markieren",
+    "invoiceId": "Stripe-Rechnungs-ID",
+    "markPaid": "Als bezahlt markieren",
+    "markedPaid": "Rechnung als bezahlt markiert.",
+    "partnerTitle": "Partner-Plan",
+    "minutes": "Minuten pro Monat",
+    "byok": "Bringt einen eigenen KI-Schlüssel mit",
+    "partnerSave": "Partner-Plan setzen",
+    "partnerSaved": "Partner-Plan gespeichert.",
+    "errors": {
+      "admin_unauthorized": "Der Admin-Schlüssel ist nicht korrekt.",
+      "not_found": "Nicht gefunden.",
+      "host_not_found": "Kein Host mit dieser ID.",
+      "failed": "Das hat nicht geklappt. Prüfe die Angaben und versuche es erneut.",
+      "network": "Der Server ist nicht erreichbar. Versuche es erneut."
+    }
   }
 }
