@@ -28,30 +28,43 @@ def real_key_present() -> bool:
 
 
 def windows(turns: list[dict], minutes: int) -> list[list[dict]]:
+    """Fixed 20 s windows by elapsed time, including empty ones, up to the cutoff."""
     limit = minutes * 60
-    out: dict[int, list[dict]] = {}
+    count = -(-limit // WINDOW_SECONDS)
+    out: list[list[dict]] = [[] for _ in range(count)]
     for turn in turns:
-        if turn["t"] >= limit:
-            continue
-        out.setdefault(int(turn["t"] // WINDOW_SECONDS), []).append(turn)
-    return [out[k] for k in sorted(out)]
+        if turn["t"] < limit:
+            out[int(turn["t"] // WINDOW_SECONDS)].append(turn)
+    return out
 
 
-async def run(minutes: int, model: str) -> dict:
-    service = AnalysisService()
+async def run(minutes: int, model: str, service: AnalysisService | None = None) -> dict:
+    service = service or AnalysisService()
     turns = json.loads(FIXTURE.read_text())
     existing: list[str] = []
     calls = 0
-    token = service.begin_usage()
+    failed = 0
+    usages: list = []
     for window in windows(turns, minutes):
+        if not window:
+            continue
         entries = [{"speaker": t["speaker"], "text": t["text"]} for t in window]
-        existing.extend(await service.extract_statements(entries, existing))
-        calls += 1
-    usages = service.end_usage(token)
+        token = service.begin_usage()
+        try:
+            existing.extend(await service.extract_statements(entries, existing))
+        finally:
+            window_usage = service.end_usage(token)
+        # extract_statements swallows API errors, so success means a usage row exists.
+        if window_usage:
+            calls += 1
+            usages.extend(window_usage)
+        else:
+            failed += 1
     # Cost is estimated for the requested model on the observed token counts.
     priced = [(model, p, c) for _m, p, c in usages]
     return {
         "calls": calls,
+        "windows_failed": failed,
         "total_tokens": sum(p + c for _m, p, c in usages),
         "est_cost_chf": round(estimate_cost_chf(priced, minutes * 60, "gpt-4o-transcribe"), 4),
         "claims": len(existing),
@@ -70,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
     result = asyncio.run(run(args.minutes, args.model))
     for key, value in result.items():
         print(f"{key}: {value}")
+    if result["windows_failed"]:
+        print(f"error: {result['windows_failed']} window(s) produced no usage", file=sys.stderr)
+        return 1
     return 0
 
 
