@@ -1,0 +1,772 @@
+import os
+
+os.environ["POSTGRES_HOST"] = ""
+os.environ["HOST_AUTH_SECRET"] = "test-secret"
+
+import asyncio
+import copy
+import hashlib
+import hmac
+import json
+import time
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+from fastapi.testclient import TestClient
+
+import stripe
+
+from backend.app import billing, mailer
+from backend.app.accounts import Subscription, accounts
+from backend.app.entitlements import set_account_state_provider
+from backend.app.main import app, sessions
+from backend.app.metering import ledger
+
+WEBHOOK_SECRET = "whsec_test_secret"
+BASE = "https://murmi.test"
+DAY = timedelta(days=1)
+
+
+def _ts(dt: datetime) -> int:
+    return int(dt.timestamp())
+
+
+def make_sub(sub_id, customer, lookup, *, status="active", start=None, end=None,
+             cancel_at_period_end=False, schedule=None, host_id=None):
+    """A Stripe subscription dict in the 2025-03-31.basil+ shape (period on the item)."""
+    start = start or datetime.now(timezone.utc) - DAY
+    end = end or start + timedelta(days=30)
+    return {
+        "id": sub_id,
+        "object": "subscription",
+        "customer": customer,
+        "status": status,
+        "cancel_at_period_end": cancel_at_period_end,
+        "cancel_at": None,
+        "metadata": {"host_id": host_id} if host_id else {},
+        "schedule": schedule,
+        "items": {"data": [{
+            "id": f"si_{sub_id}",
+            "current_period_start": _ts(start),
+            "current_period_end": _ts(end),
+            "price": {"id": f"price_{lookup}", "lookup_key": lookup},
+        }]},
+    }
+
+
+class FakeStripeGateway:
+    """Holds subscriptions and checkout sessions in dicts; signatures are verified for real."""
+
+    def __init__(self):
+        self.subscriptions = {}
+        self.checkouts = {}
+        self.charges = {}
+        self.checkout_calls = []
+        self.by_key = {}
+        self.coupons = []
+        self.cancelled = []
+        self.portals = []
+        self.customers_created = []
+
+    def price_id(self, lookup_key):
+        return f"price_{lookup_key}"
+
+    def ensure_customer(self, host_id, email, existing):
+        if existing:
+            return existing
+        self.customers_created.append(host_id)
+        return f"cus_{host_id}"
+
+    def create_checkout(self, *, customer, mode, price_id, host_id, success_url, cancel_url,
+                        coupon, idempotency_key, automatic_tax=False):
+        call = dict(customer=customer, mode=mode, price_id=price_id, host_id=host_id,
+                    success_url=success_url, cancel_url=cancel_url, coupon=coupon,
+                    idempotency_key=idempotency_key, automatic_tax=automatic_tax)
+        self.checkout_calls.append(call)
+        if idempotency_key in self.by_key:
+            cs = self.checkouts[self.by_key[idempotency_key]]
+            return cs["id"], cs["url"]
+        cs_id = f"cs_test_{len(self.checkouts) + 1}"
+        plan = price_id[len("price_murmi_"):].rsplit("_", 1)[0] if mode == "subscription" else "event_pass"
+        self.checkouts[cs_id] = {
+            "id": cs_id,
+            "object": "checkout.session",
+            "url": f"https://checkout.stripe.test/{cs_id}",
+            "client_reference_id": host_id,
+            "customer": customer,
+            "mode": mode,
+            "status": "open",
+            "payment_status": "unpaid",
+            "subscription": None,
+            "payment_intent": None,
+            "metadata": {"host_id": host_id, "plan": plan},
+        }
+        self.by_key[idempotency_key] = cs_id
+        return cs_id, self.checkouts[cs_id]["url"]
+
+    def retrieve_checkout(self, cs_id):
+        return copy.deepcopy(self.checkouts[cs_id])
+
+    def retrieve_subscription(self, sub_id):
+        return copy.deepcopy(self.subscriptions[sub_id])
+
+    def retrieve_charge(self, charge_id):
+        return copy.deepcopy(self.charges[charge_id])
+
+    def create_portal(self, customer, return_url):
+        self.portals.append((customer, return_url))
+        return f"https://billing.stripe.test/p/{customer}"
+
+    def apply_coupon(self, sub_id, coupon):
+        self.coupons.append((sub_id, coupon))
+
+    def cancel_subscription(self, sub_id):
+        self.cancelled.append(sub_id)
+
+    def construct_event(self, payload, sig):
+        return stripe.Webhook.construct_event(payload, sig, WEBHOOK_SECRET).to_dict()
+
+    # --- test helpers: what Stripe does when the customer pays ---
+
+    def pay_subscription(self, cs_id, sub_id, lookup, **kw):
+        cs = self.checkouts[cs_id]
+        self.subscriptions[sub_id] = make_sub(sub_id, cs["customer"], lookup, **kw)
+        cs.update(status="complete", payment_status="paid", subscription=sub_id)
+        return self.subscriptions[sub_id]
+
+    def pay_once(self, cs_id, pi_id, payment_status="paid"):
+        cs = self.checkouts[cs_id]
+        cs.update(status="complete", payment_status=payment_status, payment_intent=pi_id)
+        return cs
+
+
+def sign(payload: bytes, secret=WEBHOOK_SECRET, ts=None) -> str:
+    ts = int(ts or time.time())
+    mac = hmac.new(secret.encode(), f"{ts}.".encode() + payload, hashlib.sha256).hexdigest()
+    return f"t={ts},v1={mac}"
+
+
+_event_counter = [0]
+
+
+def event(etype, obj, event_id=None):
+    _event_counter[0] += 1
+    return {
+        "id": event_id or f"evt_{_event_counter[0]}_{time.time_ns()}",
+        "object": "event",
+        "type": etype,
+        "api_version": "2026-11-18.endive",
+        "livemode": False,
+        "created": int(time.time()),
+        "data": {"object": obj},
+    }
+
+
+class StripeBillingBase(unittest.TestCase):
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {
+            "BILLING_MODE": "on",
+            "TURNSTILE_SECRET_KEY": "",
+            "STRIPE_WEBHOOK_SECRET": WEBHOOK_SECRET,
+            "STRIPE_PUBLISHABLE_KEY": "pk_test_123",
+            "PUBLIC_BASE_URL": BASE,
+            "PRICES_INCLUDE_VAT": "false",
+            "ANNUAL_BILLING_ENABLED": "false",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        self.mail = mock.AsyncMock()
+        sender = mock.patch.object(mailer, "send_mail", self.mail)
+        sender.start()
+        self.addCleanup(sender.stop)
+        accounts.reset()
+        self.addCleanup(accounts.reset)
+        ledger.reset()
+        set_account_state_provider(accounts.state)
+        billing.reset_state()
+        self.addCleanup(billing.reset_state)
+        self.gw = FakeStripeGateway()
+        billing.set_gateway(self.gw)
+        self.addCleanup(billing.set_gateway, None)
+        sessions.sessions.clear()
+        self.addCleanup(sessions.sessions.clear)
+        self.client = TestClient(app)
+
+    # --- helpers ---
+
+    def signup(self, email="owner@example.com", verify=True, client=None):
+        client = client or self.client
+        r = client.post("/api/auth/signup",
+                        json={"email": email, "password": "password123", "turnstileToken": "t"})
+        self.assertEqual(r.status_code, 200, r.text)
+        host_id = r.json()["hostId"]
+        if verify:
+            token = asyncio.run(accounts.issue_token(host_id, "verify"))
+            asyncio.run(accounts.verify_email(token))
+        return host_id
+
+    def me(self, client=None):
+        return (client or self.client).get("/api/auth/me").json()
+
+    def checkout(self, plan="community", return_to="/dashboard", client=None):
+        return (client or self.client).post(
+            "/api/billing/checkout", json={"plan": plan, "returnTo": return_to},
+            headers={"Origin": BASE},
+        )
+
+    def subscribe(self, plan="community", sub_id="sub_1", **kw):
+        r = self.checkout(plan)
+        self.assertEqual(r.status_code, 200, r.text)
+        cs_id = r.json()["id"]
+        self.gw.pay_subscription(cs_id, sub_id, f"murmi_{plan}_monthly", **kw)
+        r = self.client.post("/api/billing/confirm", json={"cs": cs_id})
+        self.assertEqual(r.status_code, 200, r.text)
+        return cs_id
+
+    def post_event(self, evt, secret=WEBHOOK_SECRET):
+        payload = json.dumps(evt).encode()
+        return self.client.post(
+            "/api/stripe/webhook", content=payload,
+            headers={"Stripe-Signature": sign(payload, secret), "Content-Type": "application/json"},
+        )
+
+
+class CheckoutTests(StripeBillingBase):
+    def test_checkout_requires_verified_account(self):
+        anon = TestClient(app)
+        r = anon.post("/api/billing/checkout", json={"plan": "community", "returnTo": "/dashboard"})
+        self.assertEqual(r.status_code, 401)
+        self.signup(verify=False)
+        r = self.checkout("community")
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["detail"]["code"], "email_unverified")
+        self.assertEqual(self.gw.checkout_calls, [])
+
+    def test_checkout_rejects_open_redirect_returnTo(self):
+        self.signup()
+        for bad in ("//evil.com", "https://evil.com", "/\nx", "/\\evil.com", "evil.com", ""):
+            r = self.checkout("event_pass", return_to=bad)
+            self.assertEqual(r.status_code, 200, r.text)
+            call = self.gw.checkout_calls[-1]
+            self.assertEqual(
+                call["success_url"],
+                BASE + "/dashboard?checkout=success&cs={CHECKOUT_SESSION_ID}", bad)
+            self.assertEqual(call["cancel_url"], BASE + "/dashboard?checkout=cancel", bad)
+        r = self.checkout("event_pass", return_to="/sessions/abc")
+        call = self.gw.checkout_calls[-1]
+        self.assertEqual(call["success_url"],
+                         BASE + "/sessions/abc?checkout=success&cs={CHECKOUT_SESSION_ID}")
+
+    def test_checkout_unknown_plan_rejected(self):
+        self.signup()
+        for plan in ("free", "partner", "nope"):
+            self.assertEqual(self.checkout(plan).status_code, 400)
+
+    def test_checkout_without_public_base_url_returns_503_unless_local_origin(self):
+        self.signup()
+        with mock.patch.dict(os.environ, {"PUBLIC_BASE_URL": ""}):
+            r = self.client.post("/api/billing/checkout",
+                                 json={"plan": "community", "returnTo": "/dashboard"},
+                                 headers={"Origin": "https://evil.example"})
+            self.assertEqual(r.status_code, 503)
+            self.assertEqual(r.json()["detail"]["code"], "billing_not_configured")
+            r = self.client.post("/api/billing/checkout",
+                                 json={"plan": "community", "returnTo": "/dashboard"},
+                                 headers={"Origin": "http://localhost:5173"})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertTrue(self.gw.checkout_calls[-1]["success_url"].startswith(
+                "http://localhost:5173/dashboard?checkout=success"))
+
+    def test_checkout_without_gateway_returns_503(self):
+        self.signup()
+        billing.set_gateway(None)
+        with mock.patch.object(billing, "get_gateway", return_value=None):
+            r = self.checkout("community")
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.json()["detail"]["code"], "billing_not_configured")
+
+    def test_double_click_reuses_checkout_session(self):
+        self.signup()
+        a = self.checkout("community").json()
+        b = self.checkout("community").json()
+        self.assertEqual(a["id"], b["id"])
+        self.assertEqual(len(self.gw.customers_created), 1)
+        host_id = accounts.by_email["owner@example.com"]
+        bucket = int(time.time()) // 600
+        expected = hashlib.sha256(f"{host_id}community{bucket}".encode()).hexdigest()
+        self.assertEqual(self.gw.checkout_calls[0]["idempotency_key"], expected)
+
+    def test_second_subscription_checkout_returns_use_portal(self):
+        self.signup()
+        self.subscribe("community")
+        r = self.checkout("pro")
+        self.assertEqual(r.status_code, 409)
+        detail = r.json()["detail"]
+        self.assertEqual(detail["code"], "use_portal")
+        self.assertTrue(detail["portalUrl"].startswith("https://billing.stripe.test/p/"))
+        self.assertEqual(len([c for c in self.gw.checkout_calls if c["mode"] == "subscription"]), 1)
+
+    def test_event_pass_checkout_allowed_alongside_subscription(self):
+        self.signup()
+        self.subscribe("community")
+        r = self.checkout("event_pass")
+        self.assertEqual(r.status_code, 200, r.text)
+        call = self.gw.checkout_calls[-1]
+        self.assertEqual(call["mode"], "payment")
+        self.assertEqual(call["price_id"], "price_murmi_event_pass")
+
+    def test_nonprofit_coupon_applied_only_when_approved_and_eligible(self):
+        host_id = self.signup()
+        host = accounts.hosts[host_id]
+        now = datetime.now(timezone.utc)
+
+        self.checkout("community")
+        self.assertIsNone(self.gw.checkout_calls[-1]["coupon"])
+
+        host.nonprofit_status = "approved"
+        host.nonprofit_until = now + timedelta(days=200)
+        self.checkout("pro")
+        self.assertEqual(self.gw.checkout_calls[-1]["coupon"], "murmi_nonprofit_50")
+        self.checkout("event_pass")
+        self.assertIsNone(self.gw.checkout_calls[-1]["coupon"])
+
+        host.nonprofit_until = now - DAY
+        self.checkout("organisation")
+        self.assertIsNone(self.gw.checkout_calls[-1]["coupon"])
+
+        host.nonprofit_status = "pending"
+        host.nonprofit_until = now + timedelta(days=200)
+        self.checkout("community")
+        self.assertIsNone(self.gw.checkout_calls[-1]["coupon"])
+
+    def test_config_endpoint(self):
+        r = self.client.get("/api/billing/config")
+        self.assertEqual(r.json(), {"publishableKey": "pk_test_123", "annualEnabled": False,
+                                    "pricesIncludeVat": False})
+
+    def test_portal_returns_url(self):
+        self.signup()
+        self.assertEqual(self.client.post("/api/billing/portal", json={"returnTo": "/x"}).status_code, 409)
+        self.subscribe("community")
+        r = self.client.post("/api/billing/portal", json={"returnTo": "//evil.com"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["url"].startswith("https://billing.stripe.test/p/cus_"))
+        self.assertEqual(self.gw.portals[-1][1], BASE + "/dashboard")
+
+
+class ConfirmTests(StripeBillingBase):
+    def test_confirm_activates_before_webhook(self):
+        self.signup()
+        self.subscribe("community")
+        me = self.me()
+        self.assertEqual(me["planId"], "community")
+        self.assertGreaterEqual(me["minutesLeft"], 180)
+        self.assertEqual(me["subscriptionStatus"], "active")
+
+    def test_late_webhook_is_noop(self):
+        host_id = self.signup()
+        cs_id = self.subscribe("community")
+        accounts.apply_debit(host_id, subscription=600)
+        before = self.me()
+        cs = self.gw.retrieve_checkout(cs_id)
+        r = self.post_event(event("checkout.session.completed", cs))
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.post_event(event("customer.subscription.created", self.gw.subscriptions["sub_1"]))
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.me(), before)
+        self.assertEqual(accounts.subscriptions[host_id].seconds_used, 600)
+
+    def test_confirm_rejects_foreign_checkout_session(self):
+        self.signup()
+        r = self.checkout("community")
+        cs_id = r.json()["id"]
+        self.gw.pay_subscription(cs_id, "sub_1", "murmi_community_monthly")
+        other = TestClient(app)
+        self.signup(email="other@example.com", client=other)
+        r = other.post("/api/billing/confirm", json={"cs": cs_id})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.me(other)["planId"], "free")
+        self.assertEqual(self.me()["planId"], "free")
+
+    def test_confirm_open_session_does_not_activate(self):
+        self.signup()
+        cs_id = self.checkout("community").json()["id"]
+        r = self.client.post("/api/billing/confirm", json={"cs": cs_id})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(self.me()["planId"], "free")
+
+    def test_activation_resumes_paused_sessions_and_extends_retention(self):
+        self.signup()
+        r = self.client.post("/api/sessions", json={"topic": "T"})
+        self.assertEqual(r.status_code, 200, r.text)
+        session = sessions.get(r.json()["sessionId"])
+        self.assertAlmostEqual(session.expires_at - session.created_at, 48 * 3600, delta=5)
+        session.ai_paused = True
+        self.subscribe("community")
+        self.assertFalse(session.ai_paused)
+        self.assertAlmostEqual(session.expires_at - session.created_at, 90 * 86400, delta=5)
+
+    def test_event_pass_confirm_grants_once(self):
+        self.signup()
+        cs_id = self.checkout("event_pass").json()["id"]
+        self.gw.pay_once(cs_id, "pi_1")
+        for _ in range(2):
+            r = self.client.post("/api/billing/confirm", json={"cs": cs_id})
+            self.assertEqual(r.status_code, 200, r.text)
+        self.post_event(event("checkout.session.completed", self.gw.retrieve_checkout(cs_id)))
+        me = self.me()
+        self.assertEqual(me["passMinutesLeft"], 180)
+        self.assertEqual(len(me["passes"]), 1)
+        host_id = me["hostId"]
+        p = accounts.passes[host_id][0]
+        self.assertEqual(p.expires_at - p.purchased_at, timedelta(days=30))
+
+
+class WebhookTests(StripeBillingBase):
+    def test_invalid_signature_400(self):
+        evt = event("customer.subscription.updated", {"id": "sub_x", "customer": "cus_x"})
+        r = self.post_event(evt, secret="whsec_wrong")
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post("/api/stripe/webhook", content=json.dumps(evt).encode())
+        self.assertEqual(r.status_code, 400)
+        payload = json.dumps(evt).encode()
+        tampered = payload.replace(b"sub_x", b"sub_y")
+        r = self.client.post("/api/stripe/webhook", content=tampered,
+                             headers={"Stripe-Signature": sign(payload)})
+        self.assertEqual(r.status_code, 400)
+
+    def test_webhook_without_secret_returns_503(self):
+        with mock.patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}):
+            r = self.post_event(event("invoice.paid", {"id": "in_1"}))
+        self.assertEqual(r.status_code, 503)
+
+    def test_duplicate_event_processed_once(self):
+        self.signup()
+        self.subscribe("community")
+        evt = event("customer.subscription.updated", self.gw.subscriptions["sub_1"], event_id="evt_dup")
+        with mock.patch.object(billing, "handle_event", mock.AsyncMock()) as handler:
+            self.assertEqual(self.post_event(evt).status_code, 200)
+            self.assertEqual(self.post_event(evt).status_code, 200)
+        self.assertEqual(handler.await_count, 1)
+
+    def test_failed_handler_is_retried(self):
+        evt = event("customer.subscription.updated", {"id": "sub_x", "customer": "cus_x"}, "evt_retry")
+        with mock.patch.object(billing, "handle_event", mock.AsyncMock(side_effect=RuntimeError("x"))):
+            self.assertEqual(self.post_event(evt).status_code, 500)
+        with mock.patch.object(billing, "handle_event", mock.AsyncMock()) as handler:
+            self.assertEqual(self.post_event(evt).status_code, 200)
+        self.assertEqual(handler.await_count, 1)
+
+    def test_out_of_order_updated_before_completed_converges(self):
+        host_id = self.signup()
+        cs_id = self.checkout("community").json()["id"]
+        stale = self.gw.pay_subscription(cs_id, "sub_1", "murmi_community_monthly")
+        stale = copy.deepcopy(stale)
+        # Stripe's current state: already upgraded to Pro with a later period.
+        start = datetime.now(timezone.utc).replace(microsecond=0)
+        current = make_sub("sub_1", f"cus_{host_id}", "murmi_pro_monthly", start=start,
+                           end=start + timedelta(days=30))
+        self.gw.subscriptions["sub_1"] = current
+        self.assertEqual(self.post_event(event("customer.subscription.updated", stale)).status_code, 200)
+        cs = self.gw.retrieve_checkout(cs_id)
+        self.assertEqual(self.post_event(event("checkout.session.completed", cs)).status_code, 200)
+        self.assertEqual(self.post_event(event("customer.subscription.created", stale)).status_code, 200)
+        sub = accounts.subscriptions[host_id]
+        self.assertEqual(sub.plan_id, "pro")
+        self.assertEqual(sub.status, "active")
+        self.assertEqual(sub.stripe_subscription_id, "sub_1")
+        self.assertEqual(sub.period_end, start + timedelta(days=30))
+        self.assertEqual(self.me()["planId"], "pro")
+
+    def test_invoice_paid_cycle_resets_usage_no_rollover(self):
+        host_id = self.signup()
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=29)
+        self.subscribe("community", start=start, end=start + timedelta(days=30))
+        accounts.apply_debit(host_id, subscription=170 * 60, grace=60)
+        self.assertEqual(self.me()["minutesLeft"], 10 + 30)
+        new_start = start + timedelta(days=30)
+        self.gw.subscriptions["sub_1"] = make_sub(
+            "sub_1", f"cus_{host_id}", "murmi_community_monthly",
+            start=new_start, end=new_start + timedelta(days=30))
+        invoice = {
+            "id": "in_1", "object": "invoice", "customer": f"cus_{host_id}",
+            "billing_reason": "subscription_cycle",
+            "parent": {"type": "subscription_details",
+                       "subscription_details": {"subscription": "sub_1"}},
+        }
+        self.assertEqual(self.post_event(event("invoice.paid", invoice)).status_code, 200)
+        sub = accounts.subscriptions[host_id]
+        self.assertEqual(sub.seconds_used, 0)
+        self.assertEqual(sub.grace_seconds_used, 0)
+        self.assertEqual(sub.period_start, new_start)
+        self.assertEqual(self.me()["minutesLeft"], 180 + 30)  # 10 unused minutes do not roll over
+        # Replaying the same period (another invoice.paid) does not reset again.
+        accounts.apply_debit(host_id, subscription=60)
+        self.assertEqual(self.post_event(event("invoice.paid", invoice)).status_code, 200)
+        self.assertEqual(accounts.subscriptions[host_id].seconds_used, 60)
+
+    def test_invoice_paid_create_does_not_wipe_usage_after_confirm(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        accounts.apply_debit(host_id, subscription=120)
+        invoice = {
+            "id": "in_0", "object": "invoice", "customer": f"cus_{host_id}",
+            "billing_reason": "subscription_create",
+            "subscription": "sub_1",  # pre-basil location
+        }
+        self.assertEqual(self.post_event(event("invoice.paid", invoice)).status_code, 200)
+        self.assertEqual(accounts.subscriptions[host_id].seconds_used, 120)
+
+    def test_payment_failed_sets_past_due_once_and_reminders_on_day_3_and_6(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        self.gw.subscriptions["sub_1"]["status"] = "past_due"
+        invoice = {
+            "id": "in_2", "object": "invoice", "customer": f"cus_{host_id}",
+            "billing_reason": "subscription_cycle",
+            "parent": {"type": "subscription_details",
+                       "subscription_details": {"subscription": "sub_1"}},
+        }
+        self.mail.reset_mock()
+        self.assertEqual(self.post_event(event("invoice.payment_failed", invoice)).status_code, 200)
+        since = accounts.subscriptions[host_id].past_due_since
+        self.assertIsNotNone(since)
+        self.assertEqual(self.mail.await_count, 1)
+        self.assertEqual(self.post_event(event("invoice.payment_failed", invoice)).status_code, 200)
+        self.assertEqual(accounts.subscriptions[host_id].past_due_since, since)
+        self.assertEqual(self.mail.await_count, 1)
+        me = self.me()
+        self.assertTrue(me["pastDue"])
+        self.assertEqual(me["planId"], "community")
+
+        asyncio.run(billing.run_dunning(since + timedelta(days=1)))
+        self.assertEqual(self.mail.await_count, 1)
+        asyncio.run(billing.run_dunning(since + timedelta(days=3, hours=1)))
+        self.assertEqual(self.mail.await_count, 2)
+        asyncio.run(billing.run_dunning(since + timedelta(days=3, hours=2)))
+        self.assertEqual(self.mail.await_count, 2)
+        asyncio.run(billing.run_dunning(since + timedelta(days=6, hours=1)))
+        self.assertEqual(self.mail.await_count, 3)
+        asyncio.run(billing.run_dunning(since + timedelta(days=7, hours=1)))
+        self.assertEqual(self.mail.await_count, 4)
+        self.assertIn("Free", self.mail.await_args.args[1] + self.mail.await_args.args[2])
+        asyncio.run(billing.run_dunning(since + timedelta(days=7, hours=5)))
+        self.assertEqual(self.mail.await_count, 4)
+        for call in self.mail.await_args_list:
+            self.assertEqual(call.args[0], "owner@example.com")
+            self.assertNotIn("token", (call.args[1] + call.args[2]).lower())
+
+    def test_upgrade_mid_period_keeps_used_and_raises_limit(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        accounts.apply_debit(host_id, subscription=100 * 60)
+        sub = self.gw.subscriptions["sub_1"]
+        sub["items"]["data"][0]["price"] = {"id": "price_murmi_pro_monthly",
+                                            "lookup_key": "murmi_pro_monthly"}
+        self.assertEqual(self.post_event(event("customer.subscription.updated", sub)).status_code, 200)
+        me = self.me()
+        self.assertEqual(me["planId"], "pro")
+        self.assertEqual(accounts.subscriptions[host_id].seconds_used, 100 * 60)
+        self.assertEqual(me["minutesLeft"], 720 - 100 + 30)
+
+    def test_apply_stripe_state_keeps_live_counters_during_await(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        accounts.apply_debit(host_id, subscription=300, grace=30)
+
+        class RacingDb:
+            enabled = True
+
+            async def save_subscription(self, sub):
+                await asyncio.sleep(0)
+                accounts.apply_debit(host_id, subscription=45)  # a live stream debits meanwhile
+
+            async def save_host(self, host):
+                pass
+
+        sub = self.gw.retrieve_subscription("sub_1")
+        sub["cancel_at_period_end"] = True
+        with mock.patch.object(accounts, "db", RacingDb()):
+            asyncio.run(billing.apply_stripe_state(host_id, sub, datetime.now(timezone.utc)))
+        row = accounts.subscriptions[host_id]
+        self.assertTrue(row.cancel_at_period_end)
+        self.assertEqual(row.seconds_used, 345)
+        self.assertEqual(row.grace_seconds_used, 30)
+
+    def test_downgrade_pending_until_period_end(self):
+        host_id = self.signup()
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=10)
+        end = start + timedelta(days=30)
+        self.subscribe("pro", start=start, end=end)
+        accounts.apply_debit(host_id, subscription=60 * 60)
+        sub = self.gw.subscriptions["sub_1"]
+        sub["schedule"] = {"id": "sub_sched_1", "phases": [
+            {"start_date": _ts(start), "end_date": _ts(end),
+             "items": [{"price": "price_murmi_pro_monthly"}]},
+            {"start_date": _ts(end), "end_date": None,
+             "items": [{"price": "price_murmi_community_monthly"}]},
+        ]}
+        self.assertEqual(self.post_event(event("customer.subscription.updated", sub)).status_code, 200)
+        me = self.me()
+        self.assertEqual(me["planId"], "pro")
+        self.assertEqual(me["pendingPlanId"], "community")
+        self.assertEqual(accounts.subscriptions[host_id].seconds_used, 3600)
+        # Period end: Stripe moves the item to Community and opens a new period.
+        self.gw.subscriptions["sub_1"] = make_sub(
+            "sub_1", f"cus_{host_id}", "murmi_community_monthly", start=end,
+            end=end + timedelta(days=30))
+        self.post_event(event("customer.subscription.updated", self.gw.subscriptions["sub_1"]))
+        self.post_event(event("invoice.paid", {
+            "id": "in_3", "customer": f"cus_{host_id}", "billing_reason": "subscription_cycle",
+            "parent": {"subscription_details": {"subscription": "sub_1"}}}))
+        me = self.me()
+        self.assertEqual(me["planId"], "community")
+        self.assertIsNone(me["pendingPlanId"])
+        self.assertEqual(accounts.subscriptions[host_id].seconds_used, 0)
+
+    def test_cancel_at_period_end_keeps_access(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        sub = self.gw.subscriptions["sub_1"]
+        sub["cancel_at_period_end"] = True
+        self.post_event(event("customer.subscription.updated", sub))
+        me = self.me()
+        self.assertEqual(me["planId"], "community")
+        self.assertTrue(me["cancelAtPeriodEnd"])
+
+    def test_subscription_deleted_falls_back_to_free(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        self.gw.subscriptions["sub_1"]["status"] = "canceled"
+        r = self.post_event(event("customer.subscription.deleted", self.gw.subscriptions["sub_1"]))
+        self.assertEqual(r.status_code, 200)
+        me = self.me()
+        self.assertEqual(me["planId"], "free")
+        self.assertEqual(me["subscriptionStatus"], "canceled")
+        # A new subscription is allowed again after cancellation.
+        self.assertEqual(self.checkout("pro").status_code, 200)
+
+    def test_resubscribe_starts_fresh_period(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        accounts.apply_debit(host_id, subscription=180 * 60)
+        self.gw.subscriptions["sub_1"]["status"] = "canceled"
+        self.post_event(event("customer.subscription.deleted", self.gw.subscriptions["sub_1"]))
+        self.subscribe("pro", sub_id="sub_2")
+        row = accounts.subscriptions[host_id]
+        self.assertEqual(row.stripe_subscription_id, "sub_2")
+        self.assertEqual(row.seconds_used, 0)
+        # A late event for the old subscription does not replace the new one.
+        self.post_event(event("customer.subscription.deleted", self.gw.subscriptions["sub_1"]))
+        self.assertEqual(self.me()["planId"], "pro")
+
+    def test_pass_refund_voids_remaining_seconds(self):
+        host_id = self.signup()
+        cs_id = self.checkout("event_pass").json()["id"]
+        self.gw.pay_once(cs_id, "pi_9")
+        self.post_event(event("checkout.session.completed", self.gw.retrieve_checkout(cs_id)))
+        self.assertEqual(self.me()["passMinutesLeft"], 180)
+        charge = {"id": "ch_9", "object": "charge", "payment_intent": "pi_9",
+                  "customer": f"cus_{host_id}", "refunded": True}
+        self.assertEqual(self.post_event(event("charge.refunded", charge)).status_code, 200)
+        self.assertEqual(self.me()["passMinutesLeft"], 0)
+        self.assertIsNotNone(accounts.passes[host_id][0].refunded_at)
+
+    def test_async_payment_pass_granted_only_on_success(self):
+        host_id = self.signup()
+        cs_id = self.checkout("event_pass").json()["id"]
+        self.gw.pay_once(cs_id, "pi_async", payment_status="unpaid")
+        self.post_event(event("checkout.session.completed", self.gw.retrieve_checkout(cs_id)))
+        self.assertEqual(self.me()["passMinutesLeft"], 0)
+        r = self.client.post("/api/billing/confirm", json={"cs": cs_id})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.me()["passMinutesLeft"], 0)
+        self.post_event(event("checkout.session.async_payment_failed", self.gw.retrieve_checkout(cs_id)))
+        self.assertEqual(self.me()["passMinutesLeft"], 0)
+        self.gw.checkouts[cs_id]["payment_status"] = "paid"
+        self.post_event(event("checkout.session.async_payment_succeeded",
+                              self.gw.retrieve_checkout(cs_id)))
+        self.assertEqual(self.me()["passMinutesLeft"], 180)
+
+    def test_unknown_customer_webhook_returns_200(self):
+        self.gw.subscriptions["sub_ghost"] = make_sub("sub_ghost", "cus_ghost", "murmi_pro_monthly")
+        for evt in (
+            event("customer.subscription.updated", self.gw.subscriptions["sub_ghost"]),
+            event("invoice.paid", {"id": "in_g", "customer": "cus_ghost",
+                                   "billing_reason": "subscription_cycle",
+                                   "parent": {"subscription_details": {"subscription": "sub_ghost"}}}),
+            event("invoice.payment_failed", {"id": "in_g", "customer": "cus_ghost",
+                                             "parent": {"subscription_details": {"subscription": "sub_ghost"}}}),
+            event("charge.refunded", {"id": "ch_g", "payment_intent": "pi_g", "refunded": True}),
+            event("checkout.session.completed", {"id": "cs_missing"}),
+            event("some.unknown.event", {"id": "x"}),
+        ):
+            r = self.post_event(evt)
+            self.assertEqual(r.status_code, 200, (evt["type"], r.text))
+
+    def test_dispute_falls_back_to_free_and_alerts_ops(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        self.gw.charges["ch_d"] = {"id": "ch_d", "customer": f"cus_{host_id}", "payment_intent": "pi_d"}
+        with mock.patch.dict(os.environ, {"OPS_ALERT_EMAIL": "ops@murmi.test"}):
+            r = self.post_event(event("charge.dispute.created",
+                                      {"id": "dp_1", "charge": "ch_d", "payment_intent": "pi_d"}))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.me()["planId"], "free")
+        self.assertIn("ops@murmi.test", [c.args[0] for c in self.mail.await_args_list])
+        # A later re-sync that still says "active" does not restore access before a paid invoice.
+        self.post_event(event("customer.subscription.updated", self.gw.subscriptions["sub_1"]))
+        self.assertEqual(self.me()["planId"], "free")
+
+
+class ResyncTests(StripeBillingBase):
+    def test_me_resyncs_stale_subscription_in_background(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        self.gw.subscriptions["sub_1"]["status"] = "canceled"
+        self.me()  # synced just now by confirm: no refetch
+        self.assertEqual(accounts.subscriptions[host_id].status, "active")
+        billing._last_synced[host_id] = datetime.now(timezone.utc) - timedelta(hours=2)
+        self.me()  # schedules the refetch (runs after the response)
+        self.assertEqual(accounts.subscriptions[host_id].status, "canceled")
+        self.assertEqual(self.me()["planId"], "free")
+
+
+class GatewayHelperTests(unittest.TestCase):
+    def test_period_and_invoice_accessors_read_new_then_old_location(self):
+        from backend.app.stripe_gateway import invoice_subscription_id, subscription_period
+
+        new = make_sub("sub_n", "cus", "murmi_pro_monthly",
+                       start=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                       end=datetime(2026, 2, 1, tzinfo=timezone.utc))
+        self.assertEqual(subscription_period(new),
+                         (datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 2, 1, tzinfo=timezone.utc)))
+        old = {"id": "sub_o", "current_period_start": 1767225600, "current_period_end": 1769904000,
+               "items": {"data": [{"price": {"lookup_key": "x"}}]}}
+        self.assertEqual(subscription_period(old)[0], datetime(2026, 1, 1, tzinfo=timezone.utc))
+        self.assertEqual(invoice_subscription_id(
+            {"parent": {"subscription_details": {"subscription": "sub_a"}}}), "sub_a")
+        self.assertEqual(invoice_subscription_id({"subscription": "sub_b"}), "sub_b")
+        self.assertEqual(invoice_subscription_id({"subscription": {"id": "sub_c"}}), "sub_c")
+        self.assertIsNone(invoice_subscription_id({"parent": None}))
+
+
+class StripeSetupScriptTests(unittest.TestCase):
+    def test_catalogue_matches_plans(self):
+        from backend.scripts import stripe_setup
+
+        keys = {p["lookup_key"]: p for p in stripe_setup.price_specs(annual=False)}
+        self.assertEqual(keys["murmi_community_monthly"]["unit_amount"], 1200)
+        self.assertEqual(keys["murmi_pro_monthly"]["unit_amount"], 3900)
+        self.assertEqual(keys["murmi_organisation_monthly"]["unit_amount"], 14900)
+        self.assertEqual(keys["murmi_event_pass"]["unit_amount"], 1900)
+        self.assertIsNone(keys["murmi_event_pass"]["recurring"])
+        self.assertTrue(all(p["currency"] == "chf" for p in keys.values()))
+        annual = {p["lookup_key"]: p for p in stripe_setup.price_specs(annual=True)}
+        self.assertEqual(annual["murmi_pro_yearly"]["unit_amount"], 38900)
+        self.assertEqual(annual["murmi_pro_yearly"]["recurring"], {"interval": "year"})
+
+
+if __name__ == "__main__":
+    unittest.main()

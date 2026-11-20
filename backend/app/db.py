@@ -1343,6 +1343,29 @@ class Database:
             )
             await db.commit()
 
+    async def insert_stripe_event(self, event_id: str, event_type: str, received_at) -> bool:
+        """Webhook dedupe, insert-first. False when the event id was already recorded."""
+        if not self.enabled:
+            return True
+        async with self._sessionmaker() as db:
+            result = await db.execute(
+                pg_insert(StripeEventRow)
+                .values(id=event_id, type=(event_type or "")[:80], received_at=received_at)
+                .on_conflict_do_nothing(index_elements=["id"])
+                .returning(StripeEventRow.id)
+            )
+            inserted = result.scalar_one_or_none() is not None
+            await db.commit()
+            return inserted
+
+    async def delete_stripe_event(self, event_id: str) -> None:
+        """Forget an event whose handler failed, so Stripe's retry is processed."""
+        if not self.enabled:
+            return
+        async with self._sessionmaker() as db:
+            await db.execute(delete(StripeEventRow).where(StripeEventRow.id == event_id))
+            await db.commit()
+
     async def load_accounts(self) -> dict:
         empty = {"hosts": [], "subscriptions": [], "passes": [], "tokens": []}
         if not self.enabled:

@@ -36,6 +36,7 @@ from .entitlements import billing_enabled, retention_expiry, session_entitlement
 from .metering import DebitResult, SynthesisRateLimiter, ledger, synthesis_limiter
 from .plans import PUBLIC_PLAN_ORDER, get_plan, pcm16_seconds, plan_public
 from .routes_billing import cookie_host_id, router as billing_router
+from . import billing
 
 load_dotenv()
 
@@ -308,6 +309,21 @@ async def set_ai_paused(session_id: str, paused: bool) -> None:
             pass
 
 
+async def resume_owner_sessions(host_id: str) -> None:
+    """Billing activation hook (upgrade, new period, recovered payment): un-pause the
+    owner's sessions that may use AI again and push the owner a fresh plan_status."""
+    now = _utcnow()
+    for session in list(sessions.sessions.values()):
+        if session.owner_host_id != host_id:
+            continue
+        if session.ai_paused and session_entitlements(session, now).ai_allowed:
+            await set_ai_paused(session.id, False)
+        await send_to_billing_owner(session, _plan_payload(session, "plan_status"))
+
+
+billing.register_activation_hook(resume_owner_sessions)
+
+
 async def tell_requester_ai_unavailable(session_id: str, participant_id: str) -> None:
     """A host who is not the billing owner gets the neutral status, never the reason."""
     if _is_billing_owner(session_id, participant_id):
@@ -506,13 +522,19 @@ async def lifespan(_app: FastAPI):
     # A DB that failed to connect must not leave billing running on an empty in-memory ledger.
     startup_safety_checks(db.enabled)
     set_account_state_provider(accounts.state)
+    accounts.gateway = billing.get_gateway()  # cancels Stripe subscriptions on account deletion
+    if billing_enabled() and not billing.webhook_configured():
+        print("WARNING: billing is on but STRIPE_WEBHOOK_SECRET is empty; /api/stripe/webhook answers 503")
     purge_task = asyncio.create_task(purge_loop())
     voting_task = asyncio.create_task(voting_watch_loop())
     flush_task = asyncio.create_task(metering_flush_loop())
+    tasks = [purge_task, voting_task, flush_task]
+    if billing_enabled():
+        tasks.append(asyncio.create_task(billing.dunning_loop()))
     try:
         yield
     finally:
-        for task in (purge_task, voting_task, flush_task):
+        for task in tasks:
             task.cancel()
             try:
                 await task
