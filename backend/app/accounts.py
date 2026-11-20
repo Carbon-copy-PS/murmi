@@ -201,14 +201,20 @@ def ip_hash(ip: Optional[str]) -> str:
     return hashlib.sha256(f"{ip or 'unknown'}{_secret_str()}".encode("utf-8")).hexdigest()
 
 
-def sign_host_token(host_id: str, now: float | None = None) -> str:
-    issued = int(now if now is not None else time.time())
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def sign_host_token(host_id: str, issued_ms: int | None = None) -> str:
+    """Cookie value `host_id.issued_ms.sig`; the issue time has millisecond precision."""
+    issued = int(issued_ms if issued_ms is not None else _now_ms())
     payload = f"{host_id}.{issued}"
     sig = hmac.new(_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
 
-def _parse_host_token(token: str | None, now: float | None = None) -> Optional[tuple[str, int]]:
+def _parse_host_token(token: str | None, now_ms: int | None = None) -> Optional[tuple[str, int]]:
+    """Returns (host_id, issued_ms) for a valid, unexpired cookie."""
     if not token or token.count(".") != 2:
         return None
     host_id, issued_s, sig = token.split(".")
@@ -220,16 +226,22 @@ def _parse_host_token(token: str | None, now: float | None = None) -> Optional[t
         issued = int(issued_s)
     except ValueError:
         return None
-    current = int(now if now is not None else time.time())
-    if issued > current + 60 or current - issued > COOKIE_MAX_AGE_SECONDS:
+    if issued < 100_000_000_000:  # pre-ms cookies carried whole seconds
+        issued *= 1000
+    current = int(now_ms if now_ms is not None else _now_ms())
+    if issued > current + 60_000 or current - issued > COOKIE_MAX_AGE_SECONDS * 1000:
         return None
     if not host_id:
         return None
     return host_id, issued
 
 
-def read_host_token(token: str | None, now: float | None = None) -> str | None:
-    parsed = _parse_host_token(token, now)
+def _ms(dt: datetime) -> int:
+    return int(_utc(dt).timestamp() * 1000)
+
+
+def read_host_token(token: str | None, now_ms: int | None = None) -> str | None:
+    parsed = _parse_host_token(token, now_ms)
     return parsed[0] if parsed else None
 
 
@@ -295,8 +307,10 @@ class AccountDirectory:
         self.tokens: dict[str, AuthToken] = {}
         self._login_failures: dict[str, list[datetime]] = {}
         self._mail_log: dict[tuple[str, str], list[datetime]] = {}
-        # email -> (ip digest, canonical) for signups between check and commit
-        self._pending_signups: dict[str, tuple[str, str]] = {}
+        # email -> ip digest for signups between check and commit
+        self._pending_signups: dict[str, str] = {}
+        # host id -> canonical email for verifications between check and commit
+        self._pending_verifications: dict[str, str] = {}
         self.clock = lambda: datetime.now(timezone.utc)
 
     def reset(self) -> None:
@@ -333,10 +347,18 @@ class AccountDirectory:
         host = self.get(host_id)
         if host is None:
             return None
-        changed = _utc(host.password_changed_at)
-        if changed is not None and issued < int(changed.timestamp()):
+        # A cookie issued at or before the last password change/deletion is dead.
+        if host.password_changed_at is not None and issued <= _ms(host.password_changed_at):
             return None
         return host_id
+
+    def cookie_for(self, host_id: str) -> str:
+        """Signed cookie strictly newer than the host's last password change."""
+        issued = _now_ms()
+        host = self.hosts.get(host_id)
+        if host is not None and host.password_changed_at is not None:
+            issued = max(issued, _ms(host.password_changed_at) + 1)
+        return sign_host_token(host_id, issued)
 
     # --- persistence ---
 
@@ -455,15 +477,39 @@ class AccountDirectory:
     def _note_login_failure(self, email: str, now: datetime) -> None:
         self._login_failures.setdefault(email, []).append(now)
 
-    def _trial_claimed(self, canonical: str) -> bool:
+    def _trial_claimed(self, canonical: str, exclude_id: str) -> bool:
+        """True when another *verified* account (live or deleted) shares the canonical email."""
         hashed = _deleted_canonical(canonical)
-        if any(c == canonical for _ip, c in self._pending_signups.values()):
+        if any(c == canonical for hid, c in self._pending_verifications.items() if hid != exclude_id):
             return True
-        return any(h.canonical_email in (canonical, hashed) for h in self.hosts.values())
+        return any(
+            h.id != exclude_id
+            and h.email_verified_at is not None
+            and h.canonical_email in (canonical, hashed)
+            for h in self.hosts.values()
+        )
+
+    async def _commit_verified(self, host: Host, now: datetime) -> Host:
+        """Mark verified and decide the one free trial now. Check and reservation run
+        without an await in between, so two aliases verifying at once cannot both win."""
+        if host.email_verified_at is not None:
+            await self._commit_host(host)
+            return host
+        canonical = host.canonical_email or canonical_email(host.email)
+        trial = host.trial_seconds_used
+        if self._trial_claimed(canonical, host.id):
+            trial = max(trial, FREE_TRIAL_SECONDS)
+        verified = replace(host, email_verified_at=now, trial_seconds_used=trial)
+        self._pending_verifications[host.id] = canonical
+        try:
+            await self._commit_host(verified)
+        finally:
+            self._pending_verifications.pop(host.id, None)
+        return verified
 
     def _signups_from(self, ip_digest: str, now: datetime) -> int:
         since = now - timedelta(hours=24)
-        pending = sum(1 for ip, _c in self._pending_signups.values() if ip == ip_digest)
+        pending = sum(1 for ip in self._pending_signups.values() if ip == ip_digest)
         return pending + sum(
             1 for h in self.hosts.values()
             if h.signup_ip_hash == ip_digest and h.created_at and _utc(h.created_at) > since
@@ -548,10 +594,9 @@ class AccountDirectory:
             password_hash=password_hash,
             created_at=now,
             canonical_email=canonical,
-            trial_seconds_used=FREE_TRIAL_SECONDS if self._trial_claimed(canonical) else 0,
-            signup_ip_hash=ip_digest,
+            signup_ip_hash=ip_digest,  # the trial is decided at verification
         )
-        self._pending_signups[normalized] = (ip_digest, canonical)
+        self._pending_signups[normalized] = ip_digest
         try:
             await self._commit_host(host)
             self.by_email[normalized] = host.id
@@ -620,8 +665,7 @@ class AccountDirectory:
     async def verify_email(self, token: str) -> Host:
         host = await self._consume_token(token, "verify")
         if host.email_verified_at is None:
-            host = replace(host, email_verified_at=self._now())
-            await self._commit_host(host)
+            host = await self._commit_verified(host, self._now())
         return host
 
     async def reset_password(self, token: str, new_password: str) -> Host:
@@ -630,7 +674,8 @@ class AccountDirectory:
         now = self._now()
         password_hash = await asyncio.to_thread(hash_password, new_password)
         host = replace(host, password_hash=password_hash, password_changed_at=now)
-        await self._commit_host(host)
+        # The reset link proved mailbox control, so it also verifies the email.
+        host = await self._commit_verified(host, now)
         await self._invalidate_tokens(host.id, "reset", now)
         self._login_failures.pop(normalize_email(host.email), None)
         return host

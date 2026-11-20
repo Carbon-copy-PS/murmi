@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .accounts import COOKIE_MAX_AGE_SECONDS, COOKIE_NAME, AccountError, accounts, sign_host_token
+from .accounts import COOKIE_MAX_AGE_SECONDS, COOKIE_NAME, AccountError, accounts
 
 router = APIRouter()
 
@@ -58,7 +58,7 @@ def cookie_host_id(cookies) -> str | None:
 def set_host_cookie(response: Response, host_id: str, request: Request) -> None:
     response.set_cookie(
         COOKIE_NAME,
-        sign_host_token(host_id),
+        accounts.cookie_for(host_id),
         httponly=True,
         samesite="lax",
         secure=request.url.scheme == "https",

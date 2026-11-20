@@ -199,12 +199,22 @@ class SignupAndVerificationTests(AccountTestBase):
 
     def test_plus_alias_gets_no_second_trial(self):
         self.signup("a@gmail.com")
+        self.verify()
         other = TestClient(app)
         self.signup("a+1@gmail.com", client=other)
         self.verify(client=other)
         me = other.get("/api/auth/me").json()
         self.assertEqual(me["email"], "a+1@gmail.com")
         self.assertEqual(me["trialMinutesLeft"], 0)
+
+    def test_unverified_alias_does_not_reduce_original_trial(self):
+        squatter = TestClient(app)
+        self.signup("b+squat@gmail.com", client=squatter)
+        self.assertEqual(squatter.get("/api/auth/me").json()["trialMinutesLeft"], 30)
+        self.outbox.clear()
+        self.signup("b@gmail.com")
+        self.verify()
+        self.assertEqual(self.client.get("/api/auth/me").json()["trialMinutesLeft"], 30)
 
     def test_weak_password_and_duplicate_email(self):
         response = self.signup(password="short", expect=400)
@@ -341,6 +351,31 @@ class PasswordResetTests(AccountTestBase):
         self.assertFalse(old.get("/api/auth/me").json()["authenticated"])
 
 
+    def test_cookie_issued_in_same_instant_as_reset_is_rejected(self):
+        fixed = datetime(2026, 11, 20, 12, 0, 0, 123456, tzinfo=timezone.utc)
+        accounts.clock = lambda: fixed
+        with mock.patch.object(accounts_mod.time, "time", return_value=fixed.timestamp()):
+            old = TestClient(app)
+            self.signup(client=old)
+            self.assertTrue(old.get("/api/auth/me").json()["authenticated"])
+            self.client.post("/api/auth/forgot", json={"email": "host@example.com"})
+            token = self.last_token("/reset")
+            response = self.client.post("/api/auth/reset", json={"token": token, "password": "new-password-1"})
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(old.get("/api/auth/me").json()["authenticated"])
+            self.assertTrue(self.client.get("/api/auth/me").json()["authenticated"])
+
+    def test_reset_marks_email_verified(self):
+        self.signup()
+        self.assertFalse(self.client.get("/api/auth/me").json()["emailVerified"])
+        self.client.post("/api/auth/forgot", json={"email": "host@example.com"})
+        token = self.last_token("/reset")
+        response = self.client.post("/api/auth/reset", json={"token": token, "password": "new-password-1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["emailVerified"])
+        self.assertEqual(response.json()["trialMinutesLeft"], 30)
+
+
 class DeletionTests(AccountTestBase):
     def test_delete_account_cancels_subscription(self):
         gateway = FakeGateway()
@@ -474,6 +509,38 @@ class StartupChecksTests(unittest.TestCase):
                 "PUBLIC_BASE_URL": "http://localhost:5173",
             }):
                 startup_safety_checks(db_enabled=False)
+
+    def test_billing_on_default_secret_refused_on_public_http(self):
+        for secret in ("change-me", ""):
+            with mock.patch.dict(os.environ, {
+                "BILLING_MODE": "on", "HOST_AUTH_SECRET": secret,
+                "PUBLIC_BASE_URL": "http://murmi.example",
+            }):
+                with self.assertRaises(RuntimeError):
+                    startup_safety_checks(db_enabled=True)
+
+    def test_billing_on_default_secret_allowed_locally_with_warning(self):
+        import contextlib
+        import io
+
+        for url in (None, "", "http://localhost:5173", "http://127.0.0.1:8000"):
+            env = {"BILLING_MODE": "on", "HOST_AUTH_SECRET": "change-me"}
+            if url is not None:
+                env["PUBLIC_BASE_URL"] = url
+            with mock.patch.dict(os.environ, env):
+                if url is None:
+                    os.environ.pop("PUBLIC_BASE_URL", None)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    startup_safety_checks(db_enabled=True)
+                self.assertIn("HOST_AUTH_SECRET", out.getvalue())
+
+    def test_billing_on_real_secret_starts(self):
+        with mock.patch.dict(os.environ, {
+            "BILLING_MODE": "on", "HOST_AUTH_SECRET": "a-long-random-secret",
+            "PUBLIC_BASE_URL": "https://murmi.example", "SMTP_HOST": "smtp.example",
+        }):
+            startup_safety_checks(db_enabled=True)
 
     def test_multiple_workers_refused(self):
         with mock.patch.dict(os.environ, {"BILLING_MODE": "off", "WEB_CONCURRENCY": "2"}):

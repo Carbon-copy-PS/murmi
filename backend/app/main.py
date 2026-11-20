@@ -8,6 +8,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
@@ -219,6 +220,13 @@ async def voting_watch_loop():
 
 
 _DEFAULT_AUTH_SECRETS = ("", "change-me")
+_LOCAL_HOSTNAMES = ("localhost", "127.0.0.1")
+
+
+def _is_local_url(url: str) -> bool:
+    if not url:
+        return True
+    return (urlparse(url).hostname or "") in _LOCAL_HOSTNAMES
 
 
 def startup_safety_checks(db_enabled: bool) -> None:
@@ -237,10 +245,22 @@ def startup_safety_checks(db_enabled: bool) -> None:
         raise RuntimeError("BILLING_MODE=on requires Postgres")
     secret = os.environ.get("HOST_AUTH_SECRET", "").strip()
     public_url = os.environ.get("PUBLIC_BASE_URL", "").strip().lower()
-    if secret in _DEFAULT_AUTH_SECRETS and public_url.startswith("https://"):
-        raise RuntimeError(
-            "HOST_AUTH_SECRET is empty or 'change-me' on a public https deployment; set a long random value"
-        )
+    if secret in _DEFAULT_AUTH_SECRETS:
+        if public_url.startswith("https://"):
+            raise RuntimeError(
+                "HOST_AUTH_SECRET is empty or 'change-me' on a public https deployment; set a long random value"
+            )
+        if billing_enabled():
+            if not _is_local_url(public_url):
+                raise RuntimeError(
+                    "HOST_AUTH_SECRET is empty or 'change-me' with BILLING_MODE=on; set a long random value"
+                )
+            print(
+                "WARNING " + "!" * 20 + "\n"
+                "WARNING: HOST_AUTH_SECRET is empty or 'change-me' while BILLING_MODE=on.\n"
+                "WARNING: allowed only because PUBLIC_BASE_URL is unset or local. Never deploy like this.\n"
+                "WARNING " + "!" * 20
+            )
     if billing_enabled() and public_url.startswith("https://") and not os.environ.get("SMTP_HOST", "").strip():
         print("WARNING: billing is on but SMTP_HOST is empty; verification mails are only printed to stdout")
 
