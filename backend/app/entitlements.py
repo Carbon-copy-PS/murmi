@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from .plans import PLANS, PlanFeatures, get_plan
@@ -13,6 +14,16 @@ from .plans import PLANS, PlanFeatures, get_plan
 PAST_DUE_GRACE_DAYS = 7
 DEFAULT_GRACE_BUFFER_MINUTES = 20
 UNLIMITED = 10_000
+_log = logging.getLogger(__name__)
+_warned_no_provider = False
+
+
+def _utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 FREE_TRIAL_SECONDS = (PLANS["free"].allowance_minutes or 0) * 60
 
 
@@ -77,7 +88,7 @@ def _grace_buffer_seconds() -> int:
 
 
 def _pass_left(p: PassState, now: datetime) -> int:
-    if p.refunded or p.expires_at <= now:
+    if p.refunded or _utc(p.expires_at) <= now:
         return 0
     return max(0, p.seconds_total - p.seconds_used)
 
@@ -85,6 +96,7 @@ def _pass_left(p: PassState, now: datetime) -> int:
 def entitlements_for(
     state: AccountState, now: datetime, *, session_source: Optional[str] = None
 ) -> Entitlements:
+    now = _utc(now)
     grace_left = max(0, _grace_buffer_seconds() - state.grace_seconds_used)
     past_due = False
     past_due_days_left: Optional[int] = None
@@ -98,7 +110,7 @@ def entitlements_for(
 
     if pass_plan is not None:
         plan = pass_plan
-        sub_left = trial_left = 0
+        sub_left = trial_left = 0  # pass sessions: only pass seconds count
         pass_left = sum(_pass_left(p, now) for p in state.passes if p.id == pass_id)
     else:
         pass_left = 0
@@ -108,21 +120,20 @@ def entitlements_for(
             if state.sub_status in ("active", "trialing"):
                 plan = candidate
             elif state.sub_status == "past_due":
-                since = state.past_due_since or now
+                since = _utc(state.past_due_since) or now
                 remaining = timedelta(days=PAST_DUE_GRACE_DAYS) - (now - since)
                 if remaining > timedelta(0):
                     plan = candidate
                     past_due = True
                     past_due_days_left = math.ceil(remaining / timedelta(days=1))
+        trial_left = max(0, FREE_TRIAL_SECONDS - state.trial_seconds_used)
         if plan.id == "free":
             sub_left = 0
-            trial_left = max(0, FREE_TRIAL_SECONDS - state.trial_seconds_used)
         else:
             minutes = plan.allowance_minutes
             if minutes is None:
                 minutes = state.custom_allowance_minutes or 0
             sub_left = max(0, minutes * 60 - state.seconds_used)
-            trial_left = 0
 
     if not state.email_verified:
         ai_allowed, reason = False, "email_unverified"
@@ -208,13 +219,19 @@ def session_entitlements(session, now: datetime) -> Entitlements:
     if not billing_enabled():
         return _open_entitlements()
     owner = getattr(session, "owner_host_id", None)
-    if not owner or _account_state_provider is None:
+    if _account_state_provider is None:
+        global _warned_no_provider
+        if owner and not _warned_no_provider:
+            _warned_no_provider = True
+            _log.warning("Billing is on but no account-state provider is registered")
+        return _no_owner_entitlements()
+    if not owner:
         return _no_owner_entitlements()
     state = _account_state_provider(owner, now)
     if state is None:
         return _no_owner_entitlements()
     return entitlements_for(
-        state, now, session_source=getattr(session, "billing_source", None)
+        state, now, session_source=getattr(session, "entitlement_source", None)
     )
 
 

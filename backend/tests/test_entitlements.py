@@ -60,6 +60,24 @@ class EntitlementsForTests(unittest.TestCase):
         self.assertEqual(ent.grace_seconds_left, 900)
         self.assertTrue(ent.ai_allowed)
 
+    def test_paid_exhausted_can_use_unused_trial(self):
+        ent = entitlements_for(
+            state(plan_id="community", sub_status="active", seconds_used=10800), NOW)
+        self.assertTrue(ent.ai_allowed)
+        self.assertEqual(ent.trial_seconds_left, 1800)
+
+    def test_naive_and_aware_datetimes_mix(self):
+        naive_now = NOW.replace(tzinfo=None)
+        p = valid_pass(expires_at=NOW.replace(tzinfo=None) + timedelta(days=1))
+        ent = entitlements_for(state(passes=(p,)), NOW, session_source="pass:p1")
+        self.assertEqual(ent.pass_seconds_left, 10800)
+        ent = entitlements_for(state(passes=(p,)), naive_now, session_source="pass:p1")
+        self.assertEqual(ent.pass_seconds_left, 10800)
+        since = (NOW - timedelta(days=1)).replace(tzinfo=None)
+        ent = entitlements_for(
+            state(plan_id="pro", sub_status="past_due", past_due_since=since), NOW)
+        self.assertTrue(ent.past_due)
+
     def test_community_full_allowance(self):
         ent = entitlements_for(state(plan_id="community", sub_status="active"), NOW)
         self.assertEqual(ent.effective_plan_id, "community")
@@ -174,6 +192,23 @@ class SessionEntitlementsTests(unittest.TestCase):
             ent = session_entitlements(SimpleNamespace(owner_host_id="h9"), NOW)
         self.assertEqual(seen, ["h9"])
         self.assertEqual(ent.effective_plan_id, "community")
+
+    def test_session_pass_source(self):
+        E.set_account_state_provider(lambda h, n: state(host_id=h, passes=(valid_pass(),)))
+        with mock.patch.dict(os.environ, {"BILLING_MODE": "on"}):
+            ent = session_entitlements(
+                SimpleNamespace(owner_host_id="h1", entitlement_source="pass:p1"), NOW)
+        self.assertTrue(ent.features.cohosts)
+        self.assertIsNone(ent.retention_days)
+        self.assertEqual(ent.pass_seconds_left, 10800)
+
+    def test_no_provider_warns_once(self):
+        E._warned_no_provider = False
+        with mock.patch.dict(os.environ, {"BILLING_MODE": "on"}):
+            with self.assertLogs(E.__name__, "WARNING") as cm:
+                session_entitlements(SimpleNamespace(owner_host_id="h"), NOW)
+                session_entitlements(SimpleNamespace(owner_host_id="h"), NOW)
+        self.assertEqual(len(cm.records), 1)
 
     def test_billing_on_no_account_blocks(self):
         E.set_account_state_provider(lambda h, n: None)
