@@ -446,19 +446,6 @@ class SessionManager:
         session = self.sessions.get(session_id)
         return session is not None and self._is_host(session, participant_id)
 
-    def room_has_capacity(self, session: Session, max_participants: int | None, client_id: str | None) -> bool:
-        if max_participants is None:
-            return True
-        if client_id and client_id in session.known_participants:
-            return True
-        return len(session.participant_names) < max_participants
-
-    def host_seat_available(self, session: Session, participant_id: str, max_hosts: int) -> bool:
-        target = session.participants.get(participant_id)
-        if target and target.client_id and target.client_id in session.host_client_ids:
-            return True
-        return len(session.host_client_ids) < max_hosts
-
     def is_recorder(self, session_id: str, participant_id: str) -> bool:
         session = self.sessions.get(session_id)
         return session is not None and session.host_participant_id == participant_id

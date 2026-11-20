@@ -60,6 +60,15 @@ class SessionRow(Base):
     common_ground_instructions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     vote_comments_public: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     owner_host_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    entitlement_source: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    analysis_quality: Mapped[str] = mapped_column(
+        String(16), default="standard", server_default="standard"
+    )
+    transcription_model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    ai_paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    room_group_id: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    archived_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    template_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     recommendations_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     transcript = relationship(
@@ -175,6 +184,19 @@ class HostRow(Base):
     password_hash: Mapped[str] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     trial_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    email_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    canonical_email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True, index=True)
+    stripe_customer_id: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, unique=True, index=True
+    )
+    nonprofit_status: Mapped[str] = mapped_column(
+        String(16), default="none", server_default="none"
+    )  # none|pending|approved|rejected
+    nonprofit_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    trial_seconds_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    brand_logo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    signup_ip_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
 
 class SubscriptionRow(Base):
@@ -189,6 +211,16 @@ class SubscriptionRow(Base):
     period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     tokens_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     tokens_limit: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    stripe_subscription_id: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, unique=True, index=True
+    )
+    cancel_at_period_end: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    seconds_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    grace_seconds_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    past_due_since: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    pending_plan_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
 
 class UsageEventRow(Base):
@@ -201,6 +233,117 @@ class UsageEventRow(Base):
     session_id: Mapped[Optional[str]] = mapped_column(String(12), nullable=True, index=True)
     kind: Mapped[str] = mapped_column(String(16))
     tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    stream_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    seconds_raw: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    seconds_billed: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    prompt_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    source: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    # source: subscription|trial|pass|grace|unmetered
+
+
+class EventPassRow(Base):
+    __tablename__ = "event_passes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    host_id: Mapped[str] = mapped_column(
+        ForeignKey("hosts.id", ondelete="CASCADE"), index=True
+    )
+    stripe_payment_intent_id: Mapped[str] = mapped_column(String(64), unique=True)
+    purchased_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    seconds_total: Mapped[int] = mapped_column(Integer)
+    seconds_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    refunded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class StripeEventRow(Base):
+    """Webhook idempotency: one row per processed Stripe event id."""
+
+    __tablename__ = "stripe_events"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    type: Mapped[str] = mapped_column(String(80))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class NonprofitApplicationRow(Base):
+    __tablename__ = "nonprofit_applications"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    host_id: Mapped[str] = mapped_column(
+        ForeignKey("hosts.id", ondelete="CASCADE"), index=True
+    )
+    org_name: Mapped[str] = mapped_column(String(200))
+    registry_or_website: Mapped[str] = mapped_column(Text)
+    intended_use: Mapped[str] = mapped_column(Text)
+    category: Mapped[Optional[str]] = mapped_column(String(48), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewer_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class AuthTokenRow(Base):
+    __tablename__ = "auth_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    host_id: Mapped[str] = mapped_column(
+        ForeignKey("hosts.id", ondelete="CASCADE"), index=True
+    )
+    purpose: Mapped[str] = mapped_column(String(16))  # verify|reset
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WorkspaceRow(Base):
+    __tablename__ = "workspaces"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    owner_host_id: Mapped[str] = mapped_column(
+        ForeignKey("hosts.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WorkspaceMemberRow(Base):
+    __tablename__ = "workspace_members"
+
+    workspace_id: Mapped[str] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    host_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16), default="member", server_default="member")
+    invited_email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
+    joined_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SessionTemplateRow(Base):
+    __tablename__ = "session_templates"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    host_id: Mapped[str] = mapped_column(
+        ForeignKey("hosts.id", ondelete="CASCADE"), index=True
+    )
+    workspace_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    config: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AuditEventRow(Base):
+    __tablename__ = "audit_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    session_id: Mapped[Optional[str]] = mapped_column(String(12), nullable=True, index=True)
+    actor: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    kind: Mapped[str] = mapped_column(String(48))
+    payload: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -359,6 +502,141 @@ class Database:
                 "ALTER TABLE sessions "
                 "ADD COLUMN IF NOT EXISTS recommendations_used integer NOT NULL DEFAULT 0"
             ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS email_verified_at timestamptz"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS canonical_email varchar(320)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS stripe_customer_id varchar(64)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS nonprofit_status varchar(16) NOT NULL DEFAULT 'none'"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS nonprofit_until timestamptz"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS trial_seconds_used integer NOT NULL DEFAULT 0"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS brand_logo_url text"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS deleted_at timestamptz"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS signup_ip_hash varchar(64)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE subscriptions "
+                "ADD COLUMN IF NOT EXISTS stripe_subscription_id varchar(64)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE subscriptions "
+                "ADD COLUMN IF NOT EXISTS cancel_at_period_end boolean NOT NULL DEFAULT false"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE subscriptions "
+                "ADD COLUMN IF NOT EXISTS seconds_used integer NOT NULL DEFAULT 0"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE subscriptions "
+                "ADD COLUMN IF NOT EXISTS grace_seconds_used integer NOT NULL DEFAULT 0"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE subscriptions "
+                "ADD COLUMN IF NOT EXISTS past_due_since timestamptz"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE subscriptions "
+                "ADD COLUMN IF NOT EXISTS pending_plan_id varchar(32)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE usage_events "
+                "ADD COLUMN IF NOT EXISTS stream_id varchar(64)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE usage_events "
+                "ADD COLUMN IF NOT EXISTS seconds_raw double precision"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE usage_events "
+                "ADD COLUMN IF NOT EXISTS seconds_billed double precision"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE usage_events "
+                "ADD COLUMN IF NOT EXISTS model varchar(64)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE usage_events "
+                "ADD COLUMN IF NOT EXISTS prompt_tokens integer"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE usage_events "
+                "ADD COLUMN IF NOT EXISTS completion_tokens integer"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE usage_events "
+                "ADD COLUMN IF NOT EXISTS source varchar(16)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE sessions "
+                "ADD COLUMN IF NOT EXISTS entitlement_source varchar(64)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE sessions "
+                "ADD COLUMN IF NOT EXISTS analysis_quality varchar(16) NOT NULL DEFAULT 'standard'"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE sessions "
+                "ADD COLUMN IF NOT EXISTS transcription_model varchar(64)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE sessions "
+                "ADD COLUMN IF NOT EXISTS ai_paused boolean NOT NULL DEFAULT false"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE sessions "
+                "ADD COLUMN IF NOT EXISTS room_group_id varchar(12)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE sessions "
+                "ADD COLUMN IF NOT EXISTS archived_at timestamptz"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE sessions "
+                "ADD COLUMN IF NOT EXISTS template_id varchar(64)"
+            ))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_hosts_canonical_email "
+                "ON hosts (canonical_email)"
+            ))
+            await conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_hosts_stripe_customer_id "
+                "ON hosts (stripe_customer_id)"
+            ))
+            await conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_subscriptions_stripe_subscription_id "
+                "ON subscriptions (stripe_subscription_id)"
+            ))
+            # v1 -> v2 plan ids. Idempotent; paid (Stripe-backed) rows are never touched.
+            await conn.execute(text(
+                "UPDATE subscriptions SET plan_id = 'free' "
+                "WHERE plan_id IN ('trial', 'circle', 'commons') "
+                "AND stripe_subscription_id IS NULL"
+            ))
+            # v1 tokens_used/tokens_limit stay physically in Postgres (dropping is irreversible).
         return True
 
     async def disconnect(self):

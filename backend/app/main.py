@@ -36,7 +36,7 @@ from .billing import (
     session_access_block,
     sign_host_token,
 )
-from .plans import PLAN_ORDER, get_plan, pcm16_seconds, plan_public
+from .plans import PUBLIC_PLAN_ORDER, get_plan, pcm16_seconds, plan_public
 
 load_dotenv()
 
@@ -341,7 +341,7 @@ def _billing_http(exc: BillingError) -> HTTPException:
 
 @app.get("/api/plans")
 async def list_plans():
-    return {"plans": [plan_public(get_plan(plan_id)) for plan_id in PLAN_ORDER]}
+    return {"plans": [plan_public(get_plan(plan_id)) for plan_id in PUBLIC_PLAN_ORDER]}
 
 
 @app.get("/api/auth/me")
@@ -1143,12 +1143,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
     session = sessions.get(session_id)
     cookie_host = _cookie_host_id(websocket.cookies)
     if session and session.owner_host_id:
-        plan = directory.plan_for(session.owner_host_id)
-        max_participants = plan.max_participants if plan else None
-        if not sessions.room_has_capacity(session, max_participants, client_id):
-            await websocket.send_json({"type": "room_full", "code": "room_full"})
-            await websocket.close(code=4003, reason="Room full")
-            return
         already_host = bool(client_id and client_id in session.host_client_ids)
         if wants_host and not already_host and cookie_host != session.owner_host_id:
             wants_host = False
@@ -1686,11 +1680,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 target = data.get("participantId")
                 make_host = bool(data.get("host", True))
                 session = sessions.get(session_id)
-                if make_host and session and session.owner_host_id and target:
-                    plan = directory.plan_for(session.owner_host_id)
-                    if plan and not sessions.host_seat_available(session, target, plan.max_hosts):
-                        await reject_feature(websocket, "host_seats")
-                        continue
                 if target and sessions.set_host(session_id, target, make_host):
                     session = sessions.get(session_id)
                     target_p = session.participants.get(target) if session else None

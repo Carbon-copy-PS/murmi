@@ -13,16 +13,35 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from .plans import (
+    AUDIO_TOKENS_PER_MINUTE,
     AUDIO_TOKENS_PER_SECOND,
     Plan,
     features_payload,
     get_plan,
+    plan_public,
 )
 
 
 COOKIE_NAME = "murmi_host"
 COOKIE_MAX_AGE_SECONDS = 30 * 24 * 3600
 _DEV_SECRET = "murmi-dev-host-secret"
+
+
+# v1 bridge (removed when Task 3 replaces HostDirectory): v2 plans are minutes-based,
+# so the legacy token limit is derived from the allowance and the period is fixed.
+_FREE_PERIOD_DAYS = 36500  # Free allowance is lifetime, not monthly
+_PAID_PERIOD_DAYS = 30
+_UNLIMITED_TOKENS = 2_000_000_000
+
+
+def _token_limit(plan: Plan) -> int:
+    if plan.allowance_minutes is None:
+        return _UNLIMITED_TOKENS
+    return int(plan.allowance_minutes * AUDIO_TOKENS_PER_MINUTE)
+
+
+def _period_days(plan: Plan) -> int:
+    return _FREE_PERIOD_DAYS if plan.billing == "free" else _PAID_PERIOD_DAYS
 
 
 class BillingError(Exception):
@@ -232,19 +251,19 @@ class HostDirectory:
         plan = get_plan(plan_id)
         if not plan:
             raise BillingError("unknown_plan")
-        if plan.id == "trial" and host.trial_used:
+        if plan.id == "free" and host.trial_used:
             raise BillingError("trial_used")
         current = _now(now)
-        if plan.id == "trial":
+        if plan.id == "free":
             host.trial_used = True
         sub = Subscription(
             host_id=host.id,
             plan_id=plan.id,
             status="active",
             period_start=current,
-            period_end=current + timedelta(days=plan.period_days),
+            period_end=current + timedelta(days=_period_days(plan)),
             tokens_used=0,
-            tokens_limit=plan.token_limit,
+            tokens_limit=_token_limit(plan),
         )
         self.subscriptions[host.id] = sub
         self._remainder.pop(host.id, None)
@@ -364,8 +383,8 @@ class HostDirectory:
             "trialUsed": host.trial_used,
             "planId": plan.id if plan else None,
             "planName": plan.name if plan else None,
-            "priceUsd": plan.price_usd if plan else None,
-            "periodDays": plan.period_days if plan else None,
+            "priceChf": plan_public(plan)["priceChf"] if plan else None,
+            "allowanceMinutes": plan.allowance_minutes if plan else None,
             "tokensUsed": sub.tokens_used if sub else 0,
             "tokensLimit": sub.tokens_limit if sub else 0,
             "periodStart": sub.period_start.isoformat() if sub else None,
@@ -373,9 +392,6 @@ class HostDirectory:
             "daysLeft": days_remaining(sub.period_end, current) if sub else 0,
             "accessBlock": block,
             "features": features_payload(plan.features) if plan else None,
-            "maxParticipants": plan.max_participants if plan else None,
-            "maxHosts": plan.max_hosts if plan else None,
-            "maxVotingLifetimeHours": plan.max_voting_lifetime_hours if plan else None,
         }
         return payload
 
@@ -383,14 +399,31 @@ class HostDirectory:
 directory = HostDirectory()
 
 
+# v1 feature names the v2 brief makes available on every plan.
+_UNIVERSAL_FEATURES = frozenset({
+    "common_ground",
+    "common_ground_policy",
+    "recommendations",
+    "recommendations_repeat",
+    "report_finalize",
+    "report_regenerate",
+    "public_results",
+    "basic_export",
+})
+_RENAMED_FEATURES = {"common_ground_instructions": "custom_cg_instructions"}
+
+
 def allows_feature(session, feature: str) -> bool:
     """Legacy sessions with no owner keep every feature. Owned sessions follow the plan."""
     owner = getattr(session, "owner_host_id", None) if session is not None else None
     if not owner:
         return True
+    if feature in _UNIVERSAL_FEATURES:
+        return True
     plan = directory.plan_for(owner)
     if plan is None:
         return False
+    feature = _RENAMED_FEATURES.get(feature, feature)
     return bool(getattr(plan.features, feature, False))
 
 

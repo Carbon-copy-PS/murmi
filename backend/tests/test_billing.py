@@ -11,12 +11,8 @@ from fastapi.testclient import TestClient
 from backend.app.billing import BillingError, HostDirectory
 from backend.app.main import app, directory, sessions
 from backend.app.plans import (
-    CIRCLE,
-    COMMONS,
-    TRIAL,
     audio_tokens_for_seconds,
     pcm16_seconds,
-    room_has_capacity,
 )
 
 
@@ -35,56 +31,31 @@ class PlanLimitTests(unittest.TestCase):
         pcm = b"\x00\x00" * 24000
         self.assertEqual(pcm16_seconds(pcm), 1.0)
 
-    def test_trial_period_ends_before_tokens(self):
-        hosts = HostDirectory()
-        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        host = hosts.signup("trial@example.com", "password123", now=start)
-        hosts.activate(host.id, "trial", now=start)
-        later = start + timedelta(days=14)
-        self.assertEqual(hosts.access_block(host.id, now=later), "period_ended")
-        self.assertLess(hosts.subscription(host.id).tokens_used, TRIAL.token_limit)
-
-    def test_trial_tokens_end_inside_14_days(self):
-        hosts = HostDirectory()
-        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        host = hosts.signup("tokens@example.com", "password123", now=start)
-        hosts.activate(host.id, "trial", now=start)
-        hosts.consume_tokens(host.id, TRIAL.token_limit, "ABC123", "llm", now=start)
-        inside = start + timedelta(days=3)
-        self.assertEqual(hosts.access_block(host.id, now=inside), "tokens_exhausted")
-
-    def test_circle_month_and_token_limits(self):
-        hosts = HostDirectory()
-        start = datetime(2026, 3, 1, tzinfo=timezone.utc)
-        host = hosts.signup("circle@example.com", "password123", now=start)
-        hosts.activate(host.id, "circle", now=start)
-        self.assertIsNone(hosts.access_block(host.id, now=start + timedelta(days=29)))
-        self.assertEqual(
-            hosts.access_block(host.id, now=start + timedelta(days=30)),
-            "period_ended",
-        )
-        hosts.activate(host.id, "circle", now=start)
-        hosts.consume_tokens(host.id, CIRCLE.token_limit, "ABC123", "audio", now=start)
-        self.assertEqual(
-            hosts.access_block(host.id, now=start + timedelta(days=2)),
-            "tokens_exhausted",
-        )
-
-    def test_trial_can_be_activated_only_once(self):
+    def test_free_can_be_activated_only_once(self):
         hosts = HostDirectory()
         host = hosts.signup("once@example.com", "password123")
-        hosts.activate(host.id, "trial")
+        hosts.activate(host.id, "free")
         with self.assertRaises(BillingError) as raised:
-            hosts.activate(host.id, "trial")
+            hosts.activate(host.id, "free")
         self.assertEqual(raised.exception.code, "trial_used")
-        hosts.activate(host.id, "commons")
-        self.assertEqual(hosts.subscription(host.id).plan_id, "commons")
-        self.assertEqual(hosts.subscription(host.id).tokens_limit, COMMONS.token_limit)
+        hosts.activate(host.id, "pro")
+        self.assertEqual(hosts.subscription(host.id).plan_id, "pro")
 
-    def test_room_cap_math(self):
-        self.assertFalse(room_has_capacity(12, returning=False, max_participants=12))
-        self.assertTrue(room_has_capacity(12, returning=True, max_participants=12))
-        self.assertTrue(room_has_capacity(11, returning=False, max_participants=12))
+    def test_old_v1_plan_ids_no_longer_resolve(self):
+        hosts = HostDirectory()
+        host = hosts.signup("old@example.com", "password123")
+        for old in ("trial", "circle", "commons"):
+            with self.assertRaises(BillingError) as raised:
+                hosts.activate(host.id, old)
+            self.assertEqual(raised.exception.code, "unknown_plan")
+
+    def test_limit_is_derived_from_allowance_minutes(self):
+        hosts = HostDirectory()
+        host = hosts.signup("limit@example.com", "password123")
+        sub = hosts.activate(host.id, "free")
+        self.assertEqual(sub.tokens_limit, 30 * 1200)
+        hosts.consume_audio_seconds(host.id, 30 * 60, "ABC123")
+        self.assertEqual(hosts.access_block(host.id), "tokens_exhausted")
 
 
 class HostPlanHttpTests(unittest.TestCase):
@@ -112,7 +83,7 @@ class HostPlanHttpTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
-    def _host(self, plan_id="trial", email="host@example.com"):
+    def _host(self, plan_id="free", email="host@example.com"):
         self._signup(email)
         self._activate(plan_id)
         created = self.client.post("/api/sessions", json={"topic": "Housing"})
@@ -137,75 +108,51 @@ class HostPlanHttpTests(unittest.TestCase):
             joined = _recv_type(ws, "joined")
         self.assertFalse(joined["isHost"])
 
-    def test_circle_rejects_one_past_the_cap(self):
-        self.assertEqual(CIRCLE.max_participants, 40)
-        self.assertEqual(CIRCLE.max_hosts, 1)
-        session_id = self._host("circle", "circle-host@example.com")
+    def test_participants_are_never_capped(self):
+        session_id = self._host("free", "nocap-host@example.com")
         session = sessions.get(session_id)
-        for index in range(CIRCLE.max_participants):
-            session.participant_names[f"p{index}"] = f"Person {index}"
-        with self.client.websocket_connect(f"/ws/{session_id}") as ws:
-            ws.send_json({
-                "type": "join",
-                "name": "Extra",
-                "wantsHost": False,
-                "clientId": "extra-client",
-            })
-            message = ws.receive_json()
-        self.assertEqual(message["type"], "room_full")
-
-    def test_commons_still_accepts_someone_after_forty_people(self):
-        self.assertIsNone(COMMONS.max_participants)
-        self.assertEqual(COMMONS.max_hosts, 5)
-        session_id = self._host("commons", "commons-host@example.com")
-        session = sessions.get(session_id)
-        for index in range(40):
+        for index in range(200):
             session.participant_names[f"p{index}"] = f"Person {index}"
         with self.client.websocket_connect(f"/ws/{session_id}") as ws:
             ws.send_json({
                 "type": "join",
                 "name": "Still Welcome",
                 "wantsHost": False,
-                "clientId": "commons-extra",
+                "clientId": "extra",
             })
             message = _recv_type(ws, "joined")
         self.assertEqual(message["type"], "joined")
 
-    def test_common_ground_is_commons_and_trial_only(self):
-        circle_id = self._host("circle", "cg-circle@example.com")
-        with self.client.websocket_connect(f"/ws/{circle_id}") as ws:
+    def test_common_ground_is_available_on_free(self):
+        session_id = self._host("free", "cg-free@example.com")
+        with self.client.websocket_connect(f"/ws/{session_id}") as ws:
             ws.send_json({
                 "type": "join",
                 "name": "Host",
                 "wantsHost": True,
-                "clientId": "circle-owner",
-            })
-            _recv_type(ws, "joined")
-            ws.send_json({"type": "get_common_ground", "mode": "policy"})
-            limited = _recv_type(ws, "plan_limit")
-        self.assertEqual(limited["code"], "feature_locked")
-        self.assertEqual(limited["feature"], "common_ground")
-
-        directory.reset()
-        sessions.sessions.clear()
-        trial_id = self._host("trial", "cg-trial@example.com")
-        with self.client.websocket_connect(f"/ws/{trial_id}") as ws:
-            ws.send_json({
-                "type": "join",
-                "name": "Host",
-                "wantsHost": True,
-                "clientId": "trial-owner",
+                "clientId": "free-owner",
             })
             _recv_type(ws, "joined")
             ws.send_json({"type": "get_common_ground", "mode": "policy"})
             allowed = _recv_type(ws, "common_ground_error")
         self.assertEqual(allowed["code"], "cgNeedsVotes")
 
-    def test_signup_route_rejects_a_second_trial(self):
+    def test_custom_cg_instructions_locked_on_free_open_on_community(self):
+        from backend.app.billing import allows_feature
+
+        free_id = self._host("free", "ci-free@example.com")
+        self.assertFalse(allows_feature(sessions.get(free_id), "common_ground_instructions"))
+        self.assertTrue(allows_feature(sessions.get(free_id), "common_ground"))
+        directory.reset()
+        sessions.sessions.clear()
+        paid_id = self._host("community", "ci-comm@example.com")
+        self.assertTrue(allows_feature(sessions.get(paid_id), "common_ground_instructions"))
+
+    def test_signup_route_rejects_a_second_free_activation(self):
         self._signup("second@example.com")
-        first = self.client.post("/api/billing/activate", json={"planId": "trial"})
+        first = self.client.post("/api/billing/activate", json={"planId": "free"})
         self.assertEqual(first.status_code, 200)
-        second = self.client.post("/api/billing/activate", json={"planId": "trial"})
+        second = self.client.post("/api/billing/activate", json={"planId": "free"})
         self.assertEqual(second.status_code, 409)
         self.assertEqual(second.json()["detail"]["code"], "trial_used")
 

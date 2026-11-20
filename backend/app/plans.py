@@ -1,11 +1,14 @@
-"""Static host plans. Stripe price ids stay empty until billing is connected."""
+"""Static v2 plan catalogue (CHF). Stripe is referenced by lookup key only."""
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
-from typing import Optional
+from dataclasses import dataclass, replace
+from decimal import Decimal
+from typing import Literal, Optional
 
+
+PlanId = Literal["free", "community", "pro", "organisation", "event_pass", "partner"]
 
 AUDIO_TOKENS_PER_MINUTE = 1200
 AUDIO_SAMPLE_RATE = 24000
@@ -14,100 +17,194 @@ AUDIO_TOKENS_PER_SECOND = AUDIO_TOKENS_PER_MINUTE / 60.0
 
 @dataclass(frozen=True)
 class PlanFeatures:
-    common_ground: bool
-    common_ground_policy: bool
-    common_ground_instructions: bool
-    recommendations: bool
-    recommendations_repeat: bool
-    report_finalize: bool
-    report_regenerate: bool
-    public_results: bool
-    basic_export: bool
+    custom_cg_instructions: bool
+    pdf_export: bool
+    data_export: bool
+    presenter_mode: bool
+    cohosts: bool
+    facilitator_review: bool
+    templates: bool
+    branding: Literal["shown", "removed", "own_logo"]
+    team_workspace: bool
+    parallel_rooms: bool
+    workshop_structure: bool
+    research_export: bool
+    audit_log: bool
+    invoice_billing: bool
+    priority_support: bool
+    enhanced_analysis: bool
+    transcription_model_choice: bool
+    byok: bool
 
 
 @dataclass(frozen=True)
 class Plan:
-    id: str
+    id: PlanId
     name: str
-    price_usd: int
-    period_days: int
-    token_limit: int
-    max_participants: Optional[int]
-    max_hosts: int
-    max_voting_lifetime_hours: float
-    stripe_price_id: Optional[str]
+    price_chf: Optional[Decimal]
+    billing: Literal["free", "monthly", "one_time", "custom"]
+    allowance_minutes: Optional[int]  # None = custom (partner)
+    retention_days: Optional[int]  # None = unlimited
+    archive: bool
+    max_concurrent_streams: int
+    max_cohosts: int
+    stripe_lookup_key: Optional[str]
+    nonprofit_eligible: bool
+    recommended: bool
     features: PlanFeatures
 
 
-def _full_features() -> PlanFeatures:
-    return PlanFeatures(
-        common_ground=True,
-        common_ground_policy=True,
-        common_ground_instructions=True,
-        recommendations=True,
-        recommendations_repeat=True,
-        report_finalize=True,
-        report_regenerate=True,
-        public_results=True,
-        basic_export=True,
-    )
-
-
-TRIAL = Plan(
-    id="trial",
-    name="Trial",
-    price_usd=0,
-    period_days=14,
-    token_limit=100_000,
-    max_participants=40,
-    max_hosts=3,
-    max_voting_lifetime_hours=720.0,
-    stripe_price_id=None,
-    features=_full_features(),
+_NO_FEATURES = PlanFeatures(
+    custom_cg_instructions=False,
+    pdf_export=False,
+    data_export=False,
+    presenter_mode=False,
+    cohosts=False,
+    facilitator_review=False,
+    templates=False,
+    branding="shown",
+    team_workspace=False,
+    parallel_rooms=False,
+    workshop_structure=False,
+    research_export=False,
+    audit_log=False,
+    invoice_billing=False,
+    priority_support=False,
+    enhanced_analysis=False,
+    transcription_model_choice=False,
+    byok=False,
 )
 
-CIRCLE = Plan(
-    id="circle",
-    name="Professional",
-    price_usd=29,
-    period_days=30,
-    token_limit=1_200_000,
-    max_participants=40,
-    max_hosts=1,
-    max_voting_lifetime_hours=72.0,
-    stripe_price_id=None,
-    features=PlanFeatures(
-        common_ground=False,
-        common_ground_policy=False,
-        common_ground_instructions=False,
-        recommendations=True,
-        recommendations_repeat=False,
-        report_finalize=True,
-        report_regenerate=False,
-        public_results=False,
-        basic_export=True,
-    ),
+_FREE_FEATURES = _NO_FEATURES
+_COMMUNITY_FEATURES = replace(
+    _NO_FEATURES,
+    custom_cg_instructions=True,
+    pdf_export=True,
+    presenter_mode=True,
+)
+_PRO_FEATURES = replace(
+    _COMMUNITY_FEATURES,
+    data_export=True,
+    cohosts=True,
+    facilitator_review=True,
+    templates=True,
+    branding="removed",
+    enhanced_analysis=True,
+    transcription_model_choice=True,
+)
+_ORGANISATION_FEATURES = replace(
+    _PRO_FEATURES,
+    branding="own_logo",
+    team_workspace=True,
+    parallel_rooms=True,
+    workshop_structure=True,
+    research_export=True,
+    audit_log=True,
+    invoice_billing=True,
+    priority_support=True,
+)
+_PARTNER_FEATURES = replace(_ORGANISATION_FEATURES, byok=True)
+
+FREE = Plan(
+    id="free",
+    name="Free",
+    price_chf=Decimal(0),
+    billing="free",
+    allowance_minutes=30,
+    retention_days=2,
+    archive=False,
+    max_concurrent_streams=1,
+    max_cohosts=0,
+    stripe_lookup_key=None,
+    nonprofit_eligible=False,
+    recommended=False,
+    features=_FREE_FEATURES,
 )
 
-COMMONS = Plan(
-    id="commons",
-    name="Enterprise",
-    price_usd=79,
-    period_days=30,
-    token_limit=4_800_000,
-    max_participants=None,
-    max_hosts=5,
-    max_voting_lifetime_hours=720.0,
-    stripe_price_id=None,
-    features=_full_features(),
+COMMUNITY = Plan(
+    id="community",
+    name="Community",
+    price_chf=Decimal(12),
+    billing="monthly",
+    allowance_minutes=180,
+    retention_days=90,
+    archive=False,
+    max_concurrent_streams=1,
+    max_cohosts=0,
+    stripe_lookup_key="murmi_community_monthly",
+    nonprofit_eligible=True,
+    recommended=True,
+    features=_COMMUNITY_FEATURES,
+)
+
+PRO = Plan(
+    id="pro",
+    name="Pro",
+    price_chf=Decimal(39),
+    billing="monthly",
+    allowance_minutes=720,
+    retention_days=None,
+    archive=False,
+    max_concurrent_streams=1,
+    max_cohosts=4,
+    stripe_lookup_key="murmi_pro_monthly",
+    nonprofit_eligible=True,
+    recommended=False,
+    features=_PRO_FEATURES,
+)
+
+ORGANISATION = Plan(
+    id="organisation",
+    name="Organisation",
+    price_chf=Decimal(149),
+    billing="monthly",
+    allowance_minutes=3000,
+    retention_days=None,
+    archive=True,
+    max_concurrent_streams=10,
+    max_cohosts=10,
+    stripe_lookup_key="murmi_organisation_monthly",
+    nonprofit_eligible=True,
+    recommended=False,
+    features=_ORGANISATION_FEATURES,
+)
+
+EVENT_PASS = Plan(
+    id="event_pass",
+    name="Event Pass",
+    price_chf=Decimal(19),
+    billing="one_time",
+    allowance_minutes=180,
+    retention_days=None,
+    archive=False,
+    max_concurrent_streams=1,
+    max_cohosts=4,
+    stripe_lookup_key="murmi_event_pass",
+    nonprofit_eligible=False,
+    recommended=False,
+    features=_PRO_FEATURES,
+)
+
+PARTNER = Plan(
+    id="partner",
+    name="Partner",
+    price_chf=None,
+    billing="custom",
+    allowance_minutes=None,
+    retention_days=None,
+    archive=True,
+    max_concurrent_streams=10,
+    max_cohosts=10,
+    stripe_lookup_key=None,
+    nonprofit_eligible=False,
+    recommended=False,
+    features=_PARTNER_FEATURES,
 )
 
 PLANS: dict[str, Plan] = {
-    TRIAL.id: TRIAL,
-    CIRCLE.id: CIRCLE,
-    COMMONS.id: COMMONS,
+    plan.id: plan for plan in (FREE, COMMUNITY, PRO, ORGANISATION, EVENT_PASS, PARTNER)
 }
-PLAN_ORDER = (TRIAL.id, CIRCLE.id, COMMONS.id)
+PUBLIC_PLAN_ORDER = ("free", "community", "pro", "organisation")
 
 
 def get_plan(plan_id: str | None) -> Optional[Plan]:
@@ -118,29 +215,47 @@ def get_plan(plan_id: str | None) -> Optional[Plan]:
 
 def features_payload(features: PlanFeatures) -> dict:
     return {
-        "commonGround": features.common_ground,
-        "commonGroundPolicy": features.common_ground_policy,
-        "commonGroundInstructions": features.common_ground_instructions,
-        "recommendations": features.recommendations,
-        "recommendationsRepeat": features.recommendations_repeat,
-        "reportFinalize": features.report_finalize,
-        "reportRegenerate": features.report_regenerate,
-        "publicResults": features.public_results,
-        "basicExport": features.basic_export,
+        "customCgInstructions": features.custom_cg_instructions,
+        "pdfExport": features.pdf_export,
+        "dataExport": features.data_export,
+        "presenterMode": features.presenter_mode,
+        "cohosts": features.cohosts,
+        "facilitatorReview": features.facilitator_review,
+        "templates": features.templates,
+        "branding": features.branding,
+        "teamWorkspace": features.team_workspace,
+        "parallelRooms": features.parallel_rooms,
+        "workshopStructure": features.workshop_structure,
+        "researchExport": features.research_export,
+        "auditLog": features.audit_log,
+        "invoiceBilling": features.invoice_billing,
+        "prioritySupport": features.priority_support,
+        "enhancedAnalysis": features.enhanced_analysis,
+        "transcriptionModelChoice": features.transcription_model_choice,
+        "byok": features.byok,
     }
 
 
+def _price_json(price: Optional[Decimal]):
+    if price is None:
+        return None
+    return int(price) if price == price.to_integral_value() else float(price)
+
+
 def plan_public(plan: Plan) -> dict:
+    """Client-safe plan description: minutes, never tokens; no Stripe identifiers."""
     return {
         "id": plan.id,
         "name": plan.name,
-        "priceUsd": plan.price_usd,
-        "periodDays": plan.period_days,
-        "tokenLimit": plan.token_limit,
-        "maxParticipants": plan.max_participants,
-        "maxHosts": plan.max_hosts,
-        "maxVotingLifetimeHours": plan.max_voting_lifetime_hours,
-        "stripePriceId": plan.stripe_price_id,
+        "priceChf": _price_json(plan.price_chf),
+        "billing": plan.billing,
+        "allowanceMinutes": plan.allowance_minutes,
+        "retentionDays": plan.retention_days,
+        "archive": plan.archive,
+        "maxConcurrentStreams": plan.max_concurrent_streams,
+        "maxCohosts": plan.max_cohosts,
+        "nonprofitEligible": plan.nonprofit_eligible,
+        "recommended": plan.recommended,
         "features": features_payload(plan.features),
     }
 
@@ -152,6 +267,7 @@ def pcm16_seconds(pcm: bytes, sample_rate: int = AUDIO_SAMPLE_RATE) -> float:
 
 
 def audio_tokens_for_seconds(seconds: float) -> float:
+    """v1 token bridge; replaced by minute metering in a later task."""
     if seconds <= 0:
         return 0.0
     return seconds * AUDIO_TOKENS_PER_SECOND
@@ -161,20 +277,6 @@ def estimate_text_tokens(text: str) -> int:
     if not text:
         return 0
     return max(1, len(text) // 4)
-
-
-def room_has_capacity(
-    occupant_count: int,
-    *,
-    returning: bool,
-    max_participants: int | None,
-) -> bool:
-    """True when another person may enter. Returning members always may."""
-    if max_participants is None:
-        return True
-    if returning:
-        return True
-    return occupant_count < max_participants
 
 
 # --- Cost estimation (self-contained; independent of plan definitions) ---
