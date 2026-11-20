@@ -197,6 +197,8 @@ class HostRow(Base):
     brand_logo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     signup_ip_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # Cookies issued before this instant are rejected (password reset, deletion).
+    password_changed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class SubscriptionRow(Base):
@@ -537,6 +539,10 @@ class Database:
             await conn.execute(text(
                 "ALTER TABLE hosts "
                 "ADD COLUMN IF NOT EXISTS signup_ip_hash varchar(64)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE hosts "
+                "ADD COLUMN IF NOT EXISTS password_changed_at timestamptz"
             ))
             await conn.execute(text(
                 "ALTER TABLE subscriptions "
@@ -1246,100 +1252,107 @@ class Database:
                 return None
             return await self._build_session_dict(db, row)
 
-    async def save_host_account(self, host, subscription=None):
+    _HOST_FIELDS = (
+        "email", "password_hash", "canonical_email", "email_verified_at",
+        "stripe_customer_id", "nonprofit_status", "nonprofit_until", "trial_seconds_used",
+        "brand_logo_url", "deleted_at", "signup_ip_hash", "password_changed_at",
+    )
+    _SUB_FIELDS = (
+        "plan_id", "status", "period_start", "period_end", "stripe_subscription_id",
+        "cancel_at_period_end", "seconds_used", "grace_seconds_used", "past_due_since",
+        "pending_plan_id",
+    )
+    _PASS_FIELDS = (
+        "host_id", "stripe_payment_intent_id", "purchased_at", "expires_at",
+        "seconds_total", "seconds_used", "refunded_at",
+    )
+
+    async def save_host(self, host):
+        """Upsert every v2 host column (soft delete is a save with deleted_at set)."""
         if not self.enabled or host is None:
             return
+        values = {name: getattr(host, name) for name in self._HOST_FIELDS}
         async with self._sessionmaker() as db:
             await db.execute(
                 pg_insert(HostRow)
-                .values(
-                    id=host.id,
-                    email=host.email,
-                    password_hash=host.password_hash,
-                    created_at=host.created_at,
-                    trial_used=bool(host.trial_used),
-                )
-                .on_conflict_do_update(
-                    index_elements=["id"],
-                    set_={
-                        "email": host.email,
-                        "password_hash": host.password_hash,
-                        "trial_used": bool(host.trial_used),
-                    },
-                )
+                .values(id=host.id, created_at=host.created_at, **values)
+                .on_conflict_do_update(index_elements=["id"], set_=values)
             )
-            if subscription is not None:
-                await db.execute(
-                    pg_insert(SubscriptionRow)
-                    .values(
-                        host_id=subscription.host_id,
-                        plan_id=subscription.plan_id,
-                        status=subscription.status,
-                        period_start=subscription.period_start,
-                        period_end=subscription.period_end,
-                        tokens_used=int(subscription.tokens_used),
-                        tokens_limit=int(subscription.tokens_limit),
-                    )
-                    .on_conflict_do_update(
-                        index_elements=["host_id"],
-                        set_={
-                            "plan_id": subscription.plan_id,
-                            "status": subscription.status,
-                            "period_start": subscription.period_start,
-                            "period_end": subscription.period_end,
-                            "tokens_used": int(subscription.tokens_used),
-                            "tokens_limit": int(subscription.tokens_limit),
-                        },
-                    )
-                )
             await db.commit()
 
-    async def save_usage_event(self, event):
-        if not self.enabled or event is None:
+    async def save_subscription(self, sub):
+        if not self.enabled or sub is None:
+            return
+        values = {name: getattr(sub, name) for name in self._SUB_FIELDS}
+        async with self._sessionmaker() as db:
+            await db.execute(
+                pg_insert(SubscriptionRow)
+                .values(host_id=sub.host_id, **values)
+                .on_conflict_do_update(index_elements=["host_id"], set_=values)
+            )
+            await db.commit()
+
+    async def save_event_pass(self, event_pass):
+        if not self.enabled or event_pass is None:
+            return
+        values = {name: getattr(event_pass, name) for name in self._PASS_FIELDS}
+        async with self._sessionmaker() as db:
+            await db.execute(
+                pg_insert(EventPassRow)
+                .values(id=event_pass.id, **values)
+                .on_conflict_do_update(index_elements=["id"], set_=values)
+            )
+            await db.commit()
+
+    async def insert_auth_token(self, token_hash: str, host_id: str, purpose: str, expires_at):
+        if not self.enabled:
             return
         async with self._sessionmaker() as db:
             await db.execute(
-                pg_insert(UsageEventRow)
-                .values(
-                    id=event.id,
-                    host_id=event.host_id,
-                    session_id=event.session_id,
-                    kind=event.kind,
-                    tokens=int(event.tokens),
-                    created_at=event.created_at,
+                pg_insert(AuthTokenRow).values(
+                    token_hash=token_hash, host_id=host_id, purpose=purpose,
+                    expires_at=expires_at, used_at=None,
                 )
-                .on_conflict_do_nothing(index_elements=["id"])
             )
             await db.commit()
 
-    async def load_billing_state(self) -> dict:
+    async def mark_auth_tokens_used(self, token_hashes: list[str], used_at):
+        if not self.enabled or not token_hashes:
+            return
+        async with self._sessionmaker() as db:
+            await db.execute(
+                update(AuthTokenRow)
+                .where(AuthTokenRow.token_hash.in_(list(token_hashes)))
+                .where(AuthTokenRow.used_at.is_(None))
+                .values(used_at=used_at)
+            )
+            await db.commit()
+
+    async def load_accounts(self) -> dict:
+        empty = {"hosts": [], "subscriptions": [], "passes": [], "tokens": []}
         if not self.enabled:
-            return {"hosts": [], "subscriptions": []}
+            return empty
+        now = datetime.now(timezone.utc)
         async with self._sessionmaker() as db:
             hosts = (await db.execute(select(HostRow))).scalars().all()
             subs = (await db.execute(select(SubscriptionRow))).scalars().all()
+            passes = (await db.execute(select(EventPassRow))).scalars().all()
+            tokens = (await db.execute(
+                select(AuthTokenRow)
+                .where(AuthTokenRow.used_at.is_(None))
+                .where(AuthTokenRow.expires_at > now)
+            )).scalars().all()
+
+        def _row(obj, names):
+            return {name: getattr(obj, name) for name in names}
+
         return {
-            "hosts": [
-                {
-                    "id": row.id,
-                    "email": row.email,
-                    "password_hash": row.password_hash,
-                    "created_at": row.created_at,
-                    "trial_used": row.trial_used,
-                }
-                for row in hosts
-            ],
-            "subscriptions": [
-                {
-                    "host_id": row.host_id,
-                    "plan_id": row.plan_id,
-                    "status": row.status,
-                    "period_start": row.period_start,
-                    "period_end": row.period_end,
-                    "tokens_used": row.tokens_used,
-                    "tokens_limit": row.tokens_limit,
-                }
-                for row in subs
+            "hosts": [_row(r, ("id", "created_at") + self._HOST_FIELDS) for r in hosts],
+            "subscriptions": [_row(r, ("host_id",) + self._SUB_FIELDS) for r in subs],
+            "passes": [_row(r, ("id",) + self._PASS_FIELDS) for r in passes],
+            "tokens": [
+                _row(r, ("token_hash", "host_id", "purpose", "expires_at", "used_at"))
+                for r in tokens
             ],
         }
 

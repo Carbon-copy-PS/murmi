@@ -6,10 +6,11 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Response
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -28,19 +29,16 @@ from .reporting import (
     build_selected_overlaps,
     narrative_evidence,
 )
-from .billing import (
-    COOKIE_NAME,
-    BillingError,
-    allows_feature,
-    directory,
-    session_access_block,
-    sign_host_token,
-)
-from .plans import PUBLIC_PLAN_ORDER, get_plan, pcm16_seconds, plan_public
+from .accounts import accounts
+from .billing import allows_feature
+from .entitlements import billing_enabled, session_entitlements, set_account_state_provider
+from .plans import PUBLIC_PLAN_ORDER, get_plan, plan_public
+from .routes_billing import cookie_host_id, router as billing_router
 
 load_dotenv()
 
 db = Database()
+accounts.attach_db(db)
 sessions = SessionManager(ttl_seconds=None)
 transcription = TranscriptionService()
 analysis = AnalysisService()
@@ -64,40 +62,36 @@ async def persist_session(session):
     await _safe_db(db.save_session(session))
 
 
-_billing_sync_at: dict[str, float] = {}
 _plan_push_at: dict[str, float] = {}
 
 
 def _cookie_host_id(cookies) -> str | None:
-    token = cookies.get(COOKIE_NAME) if cookies is not None else None
-    return directory.host_id_from_cookie(token)
+    return cookie_host_id(cookies)
 
 
-def set_host_cookie(response: Response, host_id: str, request: Request) -> None:
-    response.set_cookie(
-        COOKIE_NAME,
-        sign_host_token(host_id),
-        httponly=True,
-        samesite="lax",
-        secure=request.url.scheme == "https",
-        path="/",
-        max_age=30 * 24 * 3600,
-    )
+def ai_block(session) -> str | None:
+    """None when the session's billing owner may use AI now, else the block reason."""
+    if session is None:
+        return None
+    ent = session_entitlements(session, datetime.now(timezone.utc))
+    if ent.ai_allowed:
+        return None
+    return ent.block_reason or "allowance_exhausted"
 
 
-async def sync_host_billing(host_id: str | None, force: bool = False) -> None:
-    if not host_id:
-        return
-    now = time.time()
-    if not force and now - _billing_sync_at.get(host_id, 0) < 15:
-        return
-    _billing_sync_at[host_id] = now
-    events = directory.drain_usage(host_id)
-    if not db.enabled:
-        return
-    await _safe_db(db.save_host_account(directory.get(host_id), directory.subscription(host_id)))
-    for event in events:
-        await _safe_db(db.save_usage_event(event))
+def _billing_owner_participants(session) -> list:
+    return [
+        participant for participant in list(session.participants.values())
+        if getattr(participant, "billing_owner", False)
+    ]
+
+
+def _plan_payload(session, kind: str) -> dict:
+    payload = accounts.account_payload(session.owner_host_id)
+    payload["type"] = kind
+    payload["billingOwner"] = True
+    payload["recommendationsUsed"] = int(session.recommendations_used or 0)
+    return payload
 
 
 async def push_plan_usage(session_id: str, force: bool = False) -> None:
@@ -108,12 +102,8 @@ async def push_plan_usage(session_id: str, force: bool = False) -> None:
     if not force and now - _plan_push_at.get(session_id, 0) < 2:
         return
     _plan_push_at[session_id] = now
-    payload = directory.account_payload(session.owner_host_id)
-    payload["type"] = "plan_usage"
-    payload["recommendationsUsed"] = int(session.recommendations_used or 0)
-    for pid, participant in list(session.participants.items()):
-        if not sessions.is_host(session_id, pid):
-            continue
+    payload = _plan_payload(session, "plan_usage")
+    for participant in _billing_owner_participants(session):
         try:
             await participant.websocket.send_json(payload)
         except Exception:
@@ -149,16 +139,8 @@ async def notify_plan_limit(session_id: str, code: str, feature: str | None = No
 
 
 async def charge_llm(session_id: str, usages) -> None:
-    tokens = sum(int(p) + int(c) for _model, p, c in usages) if not isinstance(usages, int) else usages
-    session = sessions.get(session_id)
-    if not session or not session.owner_host_id or tokens <= 0:
-        return
-    block = directory.consume_tokens(session.owner_host_id, tokens, session_id, "llm")
-    await sync_host_billing(session.owner_host_id, force=True)
-    if block:
-        await notify_plan_limit(session_id, block)
-    else:
-        await push_plan_usage(session_id)
+    """No-op: v1 token metering is gone. Minute metering arrives with the ledger (Task 5)."""
+    return None
 
 
 async def stop_for_plan_limit(session_id: str, code: str) -> None:
@@ -167,18 +149,13 @@ async def stop_for_plan_limit(session_id: str, code: str) -> None:
         await sessions.set_recording(session_id, False)
         await close_realtime_sessions(session_id)
         await sessions.broadcast(session_id, {"type": "recording_stopped"})
-    if session and session.owner_host_id:
-        await sync_host_billing(session.owner_host_id, force=True)
     await notify_plan_limit(session_id, code)
 
 
 async def send_plan_status(websocket: WebSocket, session, billing_owner: bool) -> None:
-    if not session or not session.owner_host_id:
+    if not session or not session.owner_host_id or not billing_owner:
         return
-    payload = directory.account_payload(session.owner_host_id)
-    payload["type"] = "plan_status"
-    payload["billingOwner"] = billing_owner
-    payload["recommendationsUsed"] = int(session.recommendations_used or 0)
+    payload = _plan_payload(session, "plan_status")
     try:
         await websocket.send_json(payload)
     except Exception:
@@ -241,13 +218,41 @@ async def voting_watch_loop():
             print(f"Voting watch error: {exc}")
 
 
+_DEFAULT_AUTH_SECRETS = ("", "change-me")
+
+
+def startup_safety_checks(db_enabled: bool) -> None:
+    """Refuse to start in configurations that would be unsafe or lose billing state."""
+    workers = os.environ.get("WEB_CONCURRENCY", "").strip()
+    if workers:
+        try:
+            many = int(workers) > 1
+        except ValueError:
+            many = True
+        if many:
+            raise RuntimeError(
+                "WEB_CONCURRENCY must be unset or 1: the in-memory account ledger needs a single worker"
+            )
+    if billing_enabled() and not db_enabled:
+        raise RuntimeError("BILLING_MODE=on requires Postgres")
+    secret = os.environ.get("HOST_AUTH_SECRET", "").strip()
+    public_url = os.environ.get("PUBLIC_BASE_URL", "").strip().lower()
+    if secret in _DEFAULT_AUTH_SECRETS and public_url.startswith("https://"):
+        raise RuntimeError(
+            "HOST_AUTH_SECRET is empty or 'change-me' on a public https deployment; set a long random value"
+        )
+    if billing_enabled() and public_url.startswith("https://") and not os.environ.get("SMTP_HOST", "").strip():
+        print("WARNING: billing is on but SMTP_HOST is empty; verification mails are only printed to stdout")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     purge_task = None
+    startup_safety_checks(db.enabled)
     try:
         connected = await db.connect()
         if connected:
-            directory.restore(await db.load_billing_state())
+            await accounts.restore()
             loaded = await db.load_active_sessions()
             for data in loaded:
                 sessions.hydrate(data)
@@ -256,6 +261,9 @@ async def lifespan(_app: FastAPI):
         print(f"DB init failed ({exc}); continuing in-memory only")
         db.enabled = False
         sessions.ttl_seconds = None
+    # A DB that failed to connect must not leave billing running on an empty in-memory ledger.
+    startup_safety_checks(db.enabled)
+    set_account_state_provider(accounts.state)
     purge_task = asyncio.create_task(purge_loop())
     voting_task = asyncio.create_task(voting_watch_loop())
     try:
@@ -271,6 +279,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Murmi", lifespan=lifespan)
+app.include_router(billing_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -319,87 +328,21 @@ class CreateSessionRequest(BaseModel):
     language: Optional[str] = None
 
 
-class AuthRequest(BaseModel):
-    email: str = ""
-    password: str = ""
-
-
-class ActivatePlanRequest(BaseModel):
-    planId: str = ""
-
-
-def _billing_http(exc: BillingError) -> HTTPException:
-    status = 400
-    if exc.code == "email_taken":
-        status = 409
-    elif exc.code == "invalid_credentials":
-        status = 401
-    elif exc.code == "trial_used":
-        status = 409
-    return HTTPException(status_code=status, detail={"code": exc.code})
-
-
 @app.get("/api/plans")
 async def list_plans():
     return {"plans": [plan_public(get_plan(plan_id)) for plan_id in PUBLIC_PLAN_ORDER]}
 
 
-@app.get("/api/auth/me")
-async def auth_me(request: Request):
-    host_id = _cookie_host_id(request.cookies)
-    if not host_id:
-        return {"authenticated": False}
-    return directory.account_payload(host_id)
-
-
-@app.post("/api/auth/signup")
-async def auth_signup(body: AuthRequest, request: Request, response: Response):
-    try:
-        host = directory.signup(body.email, body.password)
-    except BillingError as exc:
-        raise _billing_http(exc) from exc
-    set_host_cookie(response, host.id, request)
-    await sync_host_billing(host.id, force=True)
-    return directory.account_payload(host.id)
-
-
-@app.post("/api/auth/login")
-async def auth_login(body: AuthRequest, request: Request, response: Response):
-    try:
-        host = directory.authenticate(body.email, body.password)
-    except BillingError as exc:
-        raise _billing_http(exc) from exc
-    set_host_cookie(response, host.id, request)
-    return directory.account_payload(host.id)
-
-
-@app.post("/api/auth/logout")
-async def auth_logout(response: Response):
-    response.delete_cookie(COOKIE_NAME, path="/")
-    return {"authenticated": False}
-
-
-@app.post("/api/billing/activate")
-async def activate_plan(body: ActivatePlanRequest, request: Request):
-    host_id = _cookie_host_id(request.cookies)
-    if not host_id:
-        raise HTTPException(status_code=401, detail={"code": "auth_required"})
-    try:
-        directory.activate(host_id, body.planId)
-    except BillingError as exc:
-        raise _billing_http(exc) from exc
-    await sync_host_billing(host_id, force=True)
-    return directory.account_payload(host_id)
-
-
 @app.post("/api/sessions")
 async def create_session(request: Request, req: CreateSessionRequest = CreateSessionRequest()):
-    host_id = _cookie_host_id(request.cookies)
-    if not host_id:
-        raise HTTPException(status_code=401, detail={"code": "auth_required"})
-    block = directory.access_block(host_id)
-    if block:
-        raise HTTPException(status_code=403, detail={"code": block})
+    host_id = None
+    if billing_enabled():
+        host_id = _cookie_host_id(request.cookies)
+        if not host_id:
+            raise HTTPException(status_code=401, detail={"code": "auth_required"})
+        host = accounts.get(host_id)
+        if host is None or host.email_verified_at is None:
+            raise HTTPException(status_code=403, detail={"code": "email_unverified"})
     topic = req.topic.strip() if req.topic else None
     vote_type = req.voteType if req.voteType in ("binary", "likert") else "likert"
     language = normalize_language(req.language)
@@ -558,7 +501,7 @@ async def run_analysis(session_id: str):
     if not session:
         return
     try:
-        if session_access_block(session):
+        if ai_block(session):
             return
         usage_token = analysis.begin_usage()
         try:
@@ -883,7 +826,7 @@ async def run_turn_analysis(session_id: str, entry_id: str):
 
     entry["argumentAnalyzed"] = True
     entry["analyzedText"] = entry.get("text", "")
-    if session_access_block(session):
+    if ai_block(session):
         return
     usage_token = analysis.begin_usage()
     try:
@@ -1169,11 +1112,11 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
     await sessions.broadcast_hosts(session_id)
     await sessions.broadcast_presence(session_id)
     if session and session.owner_host_id and sessions.is_host(session_id, participant_id):
-        await send_plan_status(
-            websocket,
-            session,
-            billing_owner=cookie_host == session.owner_host_id,
-        )
+        is_billing_owner = bool(cookie_host) and cookie_host == session.owner_host_id
+        joined_participant = session.participants.get(participant_id)
+        if joined_participant is not None:
+            joined_participant.billing_owner = is_billing_owner
+        await send_plan_status(websocket, session, billing_owner=is_billing_owner)
 
     try:
         while True:
@@ -1202,7 +1145,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 if not sessions.is_recorder(session_id, participant_id):
                     continue
-                block = session_access_block(session)
+                block = ai_block(session)
                 if block:
                     await stop_for_plan_limit(session_id, block)
                     continue
@@ -1222,7 +1165,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 if not sessions.is_recorder(session_id, participant_id):
                     continue
-                block = session_access_block(session)
+                block = ai_block(session)
                 if block:
                     await stop_for_plan_limit(session_id, block)
                     continue
@@ -1230,22 +1173,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 audio = data.get("audio")
                 if not isinstance(audio, str):
                     continue
-
-                if session.owner_host_id:
-                    try:
-                        raw_audio = base64.b64decode(audio)
-                    except Exception:
-                        raw_audio = b""
-                    block = directory.consume_audio_seconds(
-                        session.owner_host_id,
-                        pcm16_seconds(raw_audio),
-                        session_id,
-                    )
-                    if block:
-                        await stop_for_plan_limit(session_id, block)
-                        continue
-                    await sync_host_billing(session.owner_host_id)
-                    await push_plan_usage(session_id)
 
                 bridge = await get_realtime_session(session_id, participant_id)
                 if bridge:
@@ -1265,7 +1192,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 recording = data.get("recording", False)
                 session = sessions.get(session_id)
                 if recording:
-                    block = session_access_block(session)
+                    block = ai_block(session)
                     if block:
                         await notify_plan_limit(session_id, block)
                         continue
@@ -1274,7 +1201,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not recording:
                     await close_realtime_sessions(session_id)
                     if session and session.owner_host_id:
-                        await sync_host_billing(session.owner_host_id, force=True)
                         await push_plan_usage(session_id, force=True)
 
             elif msg_type == "vote":
@@ -1334,7 +1260,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
                 if session and not allows_feature(session, "recommendations_repeat"):
                     session._recommendations_inflight = True
-                block = session_access_block(session)
+                block = ai_block(session)
                 if block:
                     await notify_plan_limit(session_id, block)
                     continue
@@ -1372,7 +1298,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not allows_feature(session, "common_ground"):
                     await reject_feature(websocket, "common_ground")
                     continue
-                block = session_access_block(session)
+                block = ai_block(session)
                 if block:
                     await notify_plan_limit(session_id, block)
                     continue
@@ -1484,7 +1410,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not regenerating and not allows_feature(session, "report_finalize"):
                     await reject_feature(websocket, "report_finalize")
                     continue
-                block = session_access_block(session)
+                block = ai_block(session)
                 if block:
                     await notify_plan_limit(session_id, block)
                     continue
@@ -1521,15 +1447,6 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 if not sessions.is_host(session_id, participant_id):
                     continue
                 hours = data.get("hours")
-                session = sessions.get(session_id)
-                plan = directory.plan_for(session.owner_host_id) if session and session.owner_host_id else None
-                try:
-                    requested_hours = float(hours)
-                except (TypeError, ValueError):
-                    requested_hours = None
-                if plan and requested_hours is not None and requested_hours > plan.max_voting_lifetime_hours:
-                    await reject_feature(websocket, "voting_lifetime")
-                    continue
                 actor = sessions.get_participant_name(session_id, participant_id)
                 if sessions.set_voting_lifetime(session_id, hours, actor):
                     session = sessions.get(session_id)

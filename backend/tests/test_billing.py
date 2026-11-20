@@ -3,13 +3,17 @@ import os
 os.environ["POSTGRES_HOST"] = ""
 os.environ["HOST_AUTH_SECRET"] = "test-secret"
 
+import asyncio
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from backend.app.billing import BillingError, HostDirectory
-from backend.app.main import app, directory, sessions
+from backend.app import mailer
+from backend.app.accounts import Subscription, accounts
+from backend.app.entitlements import set_account_state_provider
+from backend.app.main import app, sessions
 from backend.app.plans import (
     audio_tokens_for_seconds,
     pcm16_seconds,
@@ -31,61 +35,38 @@ class PlanLimitTests(unittest.TestCase):
         pcm = b"\x00\x00" * 24000
         self.assertEqual(pcm16_seconds(pcm), 1.0)
 
-    def test_free_can_be_activated_only_once(self):
-        hosts = HostDirectory()
-        host = hosts.signup("once@example.com", "password123")
-        hosts.activate(host.id, "free")
-        with self.assertRaises(BillingError) as raised:
-            hosts.activate(host.id, "free")
-        self.assertEqual(raised.exception.code, "trial_used")
-        hosts.activate(host.id, "pro")
-        self.assertEqual(hosts.subscription(host.id).plan_id, "pro")
-
-    def test_old_v1_plan_ids_no_longer_resolve(self):
-        hosts = HostDirectory()
-        host = hosts.signup("old@example.com", "password123")
-        for old in ("trial", "circle", "commons"):
-            with self.assertRaises(BillingError) as raised:
-                hosts.activate(host.id, old)
-            self.assertEqual(raised.exception.code, "unknown_plan")
-
-    def test_limit_is_derived_from_allowance_minutes(self):
-        hosts = HostDirectory()
-        host = hosts.signup("limit@example.com", "password123")
-        sub = hosts.activate(host.id, "free")
-        self.assertEqual(sub.tokens_limit, 30 * 1200)
-        hosts.consume_audio_seconds(host.id, 30 * 60, "ABC123")
-        self.assertEqual(hosts.access_block(host.id), "tokens_exhausted")
-
 
 class HostPlanHttpTests(unittest.TestCase):
     def setUp(self):
-        directory.reset()
+        env = mock.patch.dict(os.environ, {"BILLING_MODE": "on", "TURNSTILE_SECRET_KEY": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        sender = mock.patch.object(mailer, "send_mail", mock.AsyncMock())
+        sender.start()
+        self.addCleanup(sender.stop)
+        accounts.reset()
+        self.addCleanup(accounts.reset)
+        set_account_state_provider(accounts.state)
         sessions.sessions.clear()
+        self.addCleanup(sessions.sessions.clear)
         self.client = TestClient(app)
-        self.client.__enter__()
-
-    def tearDown(self):
-        self.client.__exit__(None, None, None)
-        directory.reset()
-        sessions.sessions.clear()
-
-    def _signup(self, email="host@example.com"):
-        response = self.client.post(
-            "/api/auth/signup",
-            json={"email": email, "password": "password123"},
-        )
-        self.assertEqual(response.status_code, 200, response.text)
-        return response.json()
-
-    def _activate(self, plan_id):
-        response = self.client.post("/api/billing/activate", json={"planId": plan_id})
-        self.assertEqual(response.status_code, 200, response.text)
-        return response.json()
 
     def _host(self, plan_id="free", email="host@example.com"):
-        self._signup(email)
-        self._activate(plan_id)
+        response = self.client.post(
+            "/api/auth/signup",
+            json={"email": email, "password": "password123", "turnstileToken": "t"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        host_id = response.json()["hostId"]
+        token = asyncio.run(accounts.issue_token(host_id, "verify"))
+        asyncio.run(accounts.verify_email(token))
+        if plan_id != "free":
+            now = accounts.clock()
+            asyncio.run(accounts.save_subscription(Subscription(
+                host_id=host_id, plan_id=plan_id, status="active",
+                period_start=now, period_end=now + timedelta(days=30),
+                stripe_subscription_id=f"sub_{host_id}",
+            )))
         created = self.client.post("/api/sessions", json={"topic": "Housing"})
         self.assertEqual(created.status_code, 200, created.text)
         return created.json()["sessionId"]
@@ -123,6 +104,21 @@ class HostPlanHttpTests(unittest.TestCase):
             message = _recv_type(ws, "joined")
         self.assertEqual(message["type"], "joined")
 
+    def test_billing_owner_gets_plan_status_with_account_payload(self):
+        session_id = self._host("free", "owner@example.com")
+        with self.client.websocket_connect(f"/ws/{session_id}") as ws:
+            ws.send_json({
+                "type": "join",
+                "name": "Host",
+                "wantsHost": True,
+                "clientId": "owner-client",
+            })
+            status = _recv_type(ws, "plan_status")
+        self.assertTrue(status["billingOwner"])
+        self.assertEqual(status["planId"], "free")
+        self.assertEqual(status["trialMinutesLeft"], 30)
+        self.assertNotIn("tokensUsed", status)
+
     def test_common_ground_is_available_on_free(self):
         session_id = self._host("free", "cg-free@example.com")
         with self.client.websocket_connect(f"/ws/{session_id}") as ws:
@@ -143,18 +139,17 @@ class HostPlanHttpTests(unittest.TestCase):
         free_id = self._host("free", "ci-free@example.com")
         self.assertFalse(allows_feature(sessions.get(free_id), "common_ground_instructions"))
         self.assertTrue(allows_feature(sessions.get(free_id), "common_ground"))
-        directory.reset()
-        sessions.sessions.clear()
+        self.client = TestClient(app)
         paid_id = self._host("community", "ci-comm@example.com")
         self.assertTrue(allows_feature(sessions.get(paid_id), "common_ground_instructions"))
 
-    def test_signup_route_rejects_a_second_free_activation(self):
-        self._signup("second@example.com")
-        first = self.client.post("/api/billing/activate", json={"planId": "free"})
-        self.assertEqual(first.status_code, 200)
-        second = self.client.post("/api/billing/activate", json={"planId": "free"})
-        self.assertEqual(second.status_code, 409)
-        self.assertEqual(second.json()["detail"]["code"], "trial_used")
+    def test_billing_off_allows_every_feature(self):
+        from types import SimpleNamespace
+
+        from backend.app.billing import allows_feature
+
+        with mock.patch.dict(os.environ, {"BILLING_MODE": "off"}):
+            self.assertTrue(allows_feature(SimpleNamespace(owner_host_id=None), "common_ground_instructions"))
 
 
 if __name__ == "__main__":

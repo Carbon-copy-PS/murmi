@@ -31,6 +31,7 @@ class Participant:
     audio_level: float = 0.0
     last_level_update: float = 0.0
     last_vote_at: float = 0.0
+    billing_owner: bool = False  # set at join from the organiser cookie; only they see billing
 
 
 @dataclass
