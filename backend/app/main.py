@@ -148,7 +148,8 @@ async def notify_plan_limit(session_id: str, code: str, feature: str | None = No
     await push_plan_usage(session_id, force=True)
 
 
-async def charge_llm(session_id: str, tokens: int) -> None:
+async def charge_llm(session_id: str, usages) -> None:
+    tokens = sum(int(p) + int(c) for _model, p, c in usages) if not isinstance(usages, int) else usages
     session = sessions.get(session_id)
     if not session or not session.owner_host_id or tokens <= 0:
         return

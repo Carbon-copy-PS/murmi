@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Optional
 
@@ -174,3 +175,45 @@ def room_has_capacity(
     if returning:
         return True
     return occupant_count < max_participants
+
+
+# --- Cost estimation (self-contained; independent of plan definitions) ---
+
+# (model, prompt_tokens, completion_tokens)
+LlmUsage = tuple[str, int, int]
+
+# USD per 1M tokens: (input, output)
+COST_TABLE: dict[str, tuple[float, float]] = {
+    "gpt-4o-mini": (0.15, 0.60),
+    "gpt-4.1-mini": (0.40, 1.60),
+    "gpt-4.1": (2.00, 8.00),
+    "gpt-4o": (2.50, 10.00),
+}
+
+# USD per audio minute
+TRANSCRIPTION_COST_PER_MINUTE: dict[str, float] = {
+    "gpt-4o-transcribe": 0.006,
+    "gpt-4o-mini-transcribe": 0.003,
+    "whisper-1": 0.006,
+}
+
+
+def _usd_to_chf() -> float:
+    try:
+        return float(os.environ.get("USD_TO_CHF", "0.9"))
+    except ValueError:
+        return 0.9
+
+
+def estimate_cost_chf(
+    usages: list[LlmUsage], audio_seconds: float, transcription_model: str
+) -> float:
+    usd = 0.0
+    for model, prompt_tokens, completion_tokens in usages:
+        in_rate, out_rate = COST_TABLE.get(model, COST_TABLE["gpt-4o-mini"])
+        usd += (prompt_tokens * in_rate + completion_tokens * out_rate) / 1_000_000
+    per_minute = TRANSCRIPTION_COST_PER_MINUTE.get(
+        transcription_model, TRANSCRIPTION_COST_PER_MINUTE["gpt-4o-transcribe"]
+    )
+    usd += (max(0.0, audio_seconds) / 60.0) * per_minute
+    return usd * _usd_to_chf()

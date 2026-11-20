@@ -1,0 +1,1202 @@
+[
+ {
+  "t": 0,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU."
+ },
+ {
+  "t": 30,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation."
+ },
+ {
+  "t": 60,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all."
+ },
+ {
+  "t": 90,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight."
+ },
+ {
+  "t": 120,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there."
+ },
+ {
+  "t": 150,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector."
+ },
+ {
+  "t": 180,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that."
+ },
+ {
+  "t": 210,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top."
+ },
+ {
+  "t": 240,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system."
+ },
+ {
+  "t": 270,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based."
+ },
+ {
+  "t": 300,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains."
+ },
+ {
+  "t": 330,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders."
+ },
+ {
+  "t": 360,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers."
+ },
+ {
+  "t": 390,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap."
+ },
+ {
+  "t": 420,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all."
+ },
+ {
+  "t": 450,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. Let me add that this also affects municipalities. (point 1)"
+ },
+ {
+  "t": 480,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. Let me add that this also affects municipalities. (point 1)"
+ },
+ {
+  "t": 510,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. In my experience the practical side is quite different. (point 1)"
+ },
+ {
+  "t": 540,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. I would like to hear what the others think about this. (point 1)"
+ },
+ {
+  "t": 570,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. I would like to hear what the others think about this. (point 1)"
+ },
+ {
+  "t": 600,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. I would like to hear what the others think about this. (point 1)"
+ },
+ {
+  "t": 630,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. Let me add that this also affects municipalities. (point 1)"
+ },
+ {
+  "t": 660,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. Let me add that this also affects municipalities. (point 1)"
+ },
+ {
+  "t": 690,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. We should not forget the cost implications for citizens. (point 1)"
+ },
+ {
+  "t": 720,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. Let me add that this also affects municipalities. (point 1)"
+ },
+ {
+  "t": 750,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. Let me add that this also affects municipalities. (point 1)"
+ },
+ {
+  "t": 780,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. Let me add that this also affects municipalities. (point 1)"
+ },
+ {
+  "t": 810,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. I would like to hear what the others think about this. (point 1)"
+ },
+ {
+  "t": 840,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. I would like to hear what the others think about this. (point 1)"
+ },
+ {
+  "t": 870,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. Let me add that this also affects municipalities. (point 1)"
+ },
+ {
+  "t": 900,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. I would like to hear what the others think about this. (point 2)"
+ },
+ {
+  "t": 930,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. We should not forget the cost implications for citizens. (point 2)"
+ },
+ {
+  "t": 960,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. I would like to hear what the others think about this. (point 2)"
+ },
+ {
+  "t": 990,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. We should not forget the cost implications for citizens. (point 2)"
+ },
+ {
+  "t": 1020,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. In my experience the practical side is quite different. (point 2)"
+ },
+ {
+  "t": 1050,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. Let me add that this also affects municipalities. (point 2)"
+ },
+ {
+  "t": 1080,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. I would like to hear what the others think about this. (point 2)"
+ },
+ {
+  "t": 1110,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. We should not forget the cost implications for citizens. (point 2)"
+ },
+ {
+  "t": 1140,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. In my experience the practical side is quite different. (point 2)"
+ },
+ {
+  "t": 1170,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. In my experience the practical side is quite different. (point 2)"
+ },
+ {
+  "t": 1200,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. I would like to hear what the others think about this. (point 2)"
+ },
+ {
+  "t": 1230,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. I would like to hear what the others think about this. (point 2)"
+ },
+ {
+  "t": 1260,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. In my experience the practical side is quite different. (point 2)"
+ },
+ {
+  "t": 1290,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. Let me add that this also affects municipalities. (point 2)"
+ },
+ {
+  "t": 1320,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. Let me add that this also affects municipalities. (point 2)"
+ },
+ {
+  "t": 1350,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. We should not forget the cost implications for citizens. (point 3)"
+ },
+ {
+  "t": 1380,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. Let me add that this also affects municipalities. (point 3)"
+ },
+ {
+  "t": 1410,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. In my experience the practical side is quite different. (point 3)"
+ },
+ {
+  "t": 1440,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. In my experience the practical side is quite different. (point 3)"
+ },
+ {
+  "t": 1470,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. In my experience the practical side is quite different. (point 3)"
+ },
+ {
+  "t": 1500,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. Let me add that this also affects municipalities. (point 3)"
+ },
+ {
+  "t": 1530,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. We should not forget the cost implications for citizens. (point 3)"
+ },
+ {
+  "t": 1560,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. Let me add that this also affects municipalities. (point 3)"
+ },
+ {
+  "t": 1590,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. We should not forget the cost implications for citizens. (point 3)"
+ },
+ {
+  "t": 1620,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. Let me add that this also affects municipalities. (point 3)"
+ },
+ {
+  "t": 1650,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. In my experience the practical side is quite different. (point 3)"
+ },
+ {
+  "t": 1680,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. In my experience the practical side is quite different. (point 3)"
+ },
+ {
+  "t": 1710,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. I would like to hear what the others think about this. (point 3)"
+ },
+ {
+  "t": 1740,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. Let me add that this also affects municipalities. (point 3)"
+ },
+ {
+  "t": 1770,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. Let me add that this also affects municipalities. (point 3)"
+ },
+ {
+  "t": 1800,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. I would like to hear what the others think about this. (point 4)"
+ },
+ {
+  "t": 1830,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. In my experience the practical side is quite different. (point 4)"
+ },
+ {
+  "t": 1860,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. Let me add that this also affects municipalities. (point 4)"
+ },
+ {
+  "t": 1890,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. I would like to hear what the others think about this. (point 4)"
+ },
+ {
+  "t": 1920,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. Let me add that this also affects municipalities. (point 4)"
+ },
+ {
+  "t": 1950,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. We should not forget the cost implications for citizens. (point 4)"
+ },
+ {
+  "t": 1980,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. In my experience the practical side is quite different. (point 4)"
+ },
+ {
+  "t": 2010,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. We should not forget the cost implications for citizens. (point 4)"
+ },
+ {
+  "t": 2040,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. In my experience the practical side is quite different. (point 4)"
+ },
+ {
+  "t": 2070,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. I would like to hear what the others think about this. (point 4)"
+ },
+ {
+  "t": 2100,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. In my experience the practical side is quite different. (point 4)"
+ },
+ {
+  "t": 2130,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. In my experience the practical side is quite different. (point 4)"
+ },
+ {
+  "t": 2160,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. I would like to hear what the others think about this. (point 4)"
+ },
+ {
+  "t": 2190,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. In my experience the practical side is quite different. (point 4)"
+ },
+ {
+  "t": 2220,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. Let me add that this also affects municipalities. (point 4)"
+ },
+ {
+  "t": 2250,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. I would like to hear what the others think about this. (point 5)"
+ },
+ {
+  "t": 2280,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. I would like to hear what the others think about this. (point 5)"
+ },
+ {
+  "t": 2310,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. I would like to hear what the others think about this. (point 5)"
+ },
+ {
+  "t": 2340,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. We should not forget the cost implications for citizens. (point 5)"
+ },
+ {
+  "t": 2370,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. We should not forget the cost implications for citizens. (point 5)"
+ },
+ {
+  "t": 2400,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. In my experience the practical side is quite different. (point 5)"
+ },
+ {
+  "t": 2430,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. I would like to hear what the others think about this. (point 5)"
+ },
+ {
+  "t": 2460,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. In my experience the practical side is quite different. (point 5)"
+ },
+ {
+  "t": 2490,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. Let me add that this also affects municipalities. (point 5)"
+ },
+ {
+  "t": 2520,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. I would like to hear what the others think about this. (point 5)"
+ },
+ {
+  "t": 2550,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. Let me add that this also affects municipalities. (point 5)"
+ },
+ {
+  "t": 2580,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. In my experience the practical side is quite different. (point 5)"
+ },
+ {
+  "t": 2610,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. We should not forget the cost implications for citizens. (point 5)"
+ },
+ {
+  "t": 2640,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. In my experience the practical side is quite different. (point 5)"
+ },
+ {
+  "t": 2670,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. Let me add that this also affects municipalities. (point 5)"
+ },
+ {
+  "t": 2700,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. I would like to hear what the others think about this. (point 6)"
+ },
+ {
+  "t": 2730,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. In my experience the practical side is quite different. (point 6)"
+ },
+ {
+  "t": 2760,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. I would like to hear what the others think about this. (point 6)"
+ },
+ {
+  "t": 2790,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. We should not forget the cost implications for citizens. (point 6)"
+ },
+ {
+  "t": 2820,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. We should not forget the cost implications for citizens. (point 6)"
+ },
+ {
+  "t": 2850,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. We should not forget the cost implications for citizens. (point 6)"
+ },
+ {
+  "t": 2880,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. I would like to hear what the others think about this. (point 6)"
+ },
+ {
+  "t": 2910,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. In my experience the practical side is quite different. (point 6)"
+ },
+ {
+  "t": 2940,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. I would like to hear what the others think about this. (point 6)"
+ },
+ {
+  "t": 2970,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. I would like to hear what the others think about this. (point 6)"
+ },
+ {
+  "t": 3000,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. In my experience the practical side is quite different. (point 6)"
+ },
+ {
+  "t": 3030,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. We should not forget the cost implications for citizens. (point 6)"
+ },
+ {
+  "t": 3060,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. We should not forget the cost implications for citizens. (point 6)"
+ },
+ {
+  "t": 3090,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. In my experience the practical side is quite different. (point 6)"
+ },
+ {
+  "t": 3120,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. I would like to hear what the others think about this. (point 6)"
+ },
+ {
+  "t": 3150,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. I would like to hear what the others think about this. (point 7)"
+ },
+ {
+  "t": 3180,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. We should not forget the cost implications for citizens. (point 7)"
+ },
+ {
+  "t": 3210,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. Let me add that this also affects municipalities. (point 7)"
+ },
+ {
+  "t": 3240,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. Let me add that this also affects municipalities. (point 7)"
+ },
+ {
+  "t": 3270,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. Let me add that this also affects municipalities. (point 7)"
+ },
+ {
+  "t": 3300,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. I would like to hear what the others think about this. (point 7)"
+ },
+ {
+  "t": 3330,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. I would like to hear what the others think about this. (point 7)"
+ },
+ {
+  "t": 3360,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. We should not forget the cost implications for citizens. (point 7)"
+ },
+ {
+  "t": 3390,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. Let me add that this also affects municipalities. (point 7)"
+ },
+ {
+  "t": 3420,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. We should not forget the cost implications for citizens. (point 7)"
+ },
+ {
+  "t": 3450,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. We should not forget the cost implications for citizens. (point 7)"
+ },
+ {
+  "t": 3480,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. We should not forget the cost implications for citizens. (point 7)"
+ },
+ {
+  "t": 3510,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. In my experience the practical side is quite different. (point 7)"
+ },
+ {
+  "t": 3540,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. Let me add that this also affects municipalities. (point 7)"
+ },
+ {
+  "t": 3570,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. Let me add that this also affects municipalities. (point 7)"
+ },
+ {
+  "t": 3600,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. In my experience the practical side is quite different. (point 8)"
+ },
+ {
+  "t": 3630,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. In my experience the practical side is quite different. (point 8)"
+ },
+ {
+  "t": 3660,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. Let me add that this also affects municipalities. (point 8)"
+ },
+ {
+  "t": 3690,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. In my experience the practical side is quite different. (point 8)"
+ },
+ {
+  "t": 3720,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. We should not forget the cost implications for citizens. (point 8)"
+ },
+ {
+  "t": 3750,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. I would like to hear what the others think about this. (point 8)"
+ },
+ {
+  "t": 3780,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. We should not forget the cost implications for citizens. (point 8)"
+ },
+ {
+  "t": 3810,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. Let me add that this also affects municipalities. (point 8)"
+ },
+ {
+  "t": 3840,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. In my experience the practical side is quite different. (point 8)"
+ },
+ {
+  "t": 3870,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. I would like to hear what the others think about this. (point 8)"
+ },
+ {
+  "t": 3900,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. Let me add that this also affects municipalities. (point 8)"
+ },
+ {
+  "t": 3930,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. In my experience the practical side is quite different. (point 8)"
+ },
+ {
+  "t": 3960,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. I would like to hear what the others think about this. (point 8)"
+ },
+ {
+  "t": 3990,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. I would like to hear what the others think about this. (point 8)"
+ },
+ {
+  "t": 4020,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. In my experience the practical side is quite different. (point 8)"
+ },
+ {
+  "t": 4050,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. I would like to hear what the others think about this. (point 9)"
+ },
+ {
+  "t": 4080,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. Let me add that this also affects municipalities. (point 9)"
+ },
+ {
+  "t": 4110,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. In my experience the practical side is quite different. (point 9)"
+ },
+ {
+  "t": 4140,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. We should not forget the cost implications for citizens. (point 9)"
+ },
+ {
+  "t": 4170,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. Let me add that this also affects municipalities. (point 9)"
+ },
+ {
+  "t": 4200,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. Let me add that this also affects municipalities. (point 9)"
+ },
+ {
+  "t": 4230,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. In my experience the practical side is quite different. (point 9)"
+ },
+ {
+  "t": 4260,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. In my experience the practical side is quite different. (point 9)"
+ },
+ {
+  "t": 4290,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. I would like to hear what the others think about this. (point 9)"
+ },
+ {
+  "t": 4320,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. Let me add that this also affects municipalities. (point 9)"
+ },
+ {
+  "t": 4350,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. I would like to hear what the others think about this. (point 9)"
+ },
+ {
+  "t": 4380,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. Let me add that this also affects municipalities. (point 9)"
+ },
+ {
+  "t": 4410,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. Let me add that this also affects municipalities. (point 9)"
+ },
+ {
+  "t": 4440,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. We should not forget the cost implications for citizens. (point 9)"
+ },
+ {
+  "t": 4470,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. Let me add that this also affects municipalities. (point 9)"
+ },
+ {
+  "t": 4500,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. I would like to hear what the others think about this. (point 10)"
+ },
+ {
+  "t": 4530,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. I would like to hear what the others think about this. (point 10)"
+ },
+ {
+  "t": 4560,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. We should not forget the cost implications for citizens. (point 10)"
+ },
+ {
+  "t": 4590,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. I would like to hear what the others think about this. (point 10)"
+ },
+ {
+  "t": 4620,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. In my experience the practical side is quite different. (point 10)"
+ },
+ {
+  "t": 4650,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. We should not forget the cost implications for citizens. (point 10)"
+ },
+ {
+  "t": 4680,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. I would like to hear what the others think about this. (point 10)"
+ },
+ {
+  "t": 4710,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. I would like to hear what the others think about this. (point 10)"
+ },
+ {
+  "t": 4740,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. In my experience the practical side is quite different. (point 10)"
+ },
+ {
+  "t": 4770,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. We should not forget the cost implications for citizens. (point 10)"
+ },
+ {
+  "t": 4800,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. In my experience the practical side is quite different. (point 10)"
+ },
+ {
+  "t": 4830,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. We should not forget the cost implications for citizens. (point 10)"
+ },
+ {
+  "t": 4860,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. We should not forget the cost implications for citizens. (point 10)"
+ },
+ {
+  "t": 4890,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. Let me add that this also affects municipalities. (point 10)"
+ },
+ {
+  "t": 4920,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. I would like to hear what the others think about this. (point 10)"
+ },
+ {
+  "t": 4950,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. I would like to hear what the others think about this. (point 11)"
+ },
+ {
+  "t": 4980,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. Let me add that this also affects municipalities. (point 11)"
+ },
+ {
+  "t": 5010,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. In my experience the practical side is quite different. (point 11)"
+ },
+ {
+  "t": 5040,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. Let me add that this also affects municipalities. (point 11)"
+ },
+ {
+  "t": 5070,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. I would like to hear what the others think about this. (point 11)"
+ },
+ {
+  "t": 5100,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. I would like to hear what the others think about this. (point 11)"
+ },
+ {
+  "t": 5130,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. Let me add that this also affects municipalities. (point 11)"
+ },
+ {
+  "t": 5160,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. Let me add that this also affects municipalities. (point 11)"
+ },
+ {
+  "t": 5190,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. Let me add that this also affects municipalities. (point 11)"
+ },
+ {
+  "t": 5220,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. I would like to hear what the others think about this. (point 11)"
+ },
+ {
+  "t": 5250,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. Let me add that this also affects municipalities. (point 11)"
+ },
+ {
+  "t": 5280,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. Let me add that this also affects municipalities. (point 11)"
+ },
+ {
+  "t": 5310,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. In my experience the practical side is quite different. (point 11)"
+ },
+ {
+  "t": 5340,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. Let me add that this also affects municipalities. (point 11)"
+ },
+ {
+  "t": 5370,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. I would like to hear what the others think about this. (point 11)"
+ },
+ {
+  "t": 5400,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. In my experience the practical side is quite different. (point 12)"
+ },
+ {
+  "t": 5430,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. We should not forget the cost implications for citizens. (point 12)"
+ },
+ {
+  "t": 5460,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. I would like to hear what the others think about this. (point 12)"
+ },
+ {
+  "t": 5490,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. I would like to hear what the others think about this. (point 12)"
+ },
+ {
+  "t": 5520,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. We should not forget the cost implications for citizens. (point 12)"
+ },
+ {
+  "t": 5550,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. I would like to hear what the others think about this. (point 12)"
+ },
+ {
+  "t": 5580,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. We should not forget the cost implications for citizens. (point 12)"
+ },
+ {
+  "t": 5610,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. We should not forget the cost implications for citizens. (point 12)"
+ },
+ {
+  "t": 5640,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. I would like to hear what the others think about this. (point 12)"
+ },
+ {
+  "t": 5670,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. Let me add that this also affects municipalities. (point 12)"
+ },
+ {
+  "t": 5700,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. Let me add that this also affects municipalities. (point 12)"
+ },
+ {
+  "t": 5730,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. We should not forget the cost implications for citizens. (point 12)"
+ },
+ {
+  "t": 5760,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. In my experience the practical side is quite different. (point 12)"
+ },
+ {
+  "t": 5790,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. We should not forget the cost implications for citizens. (point 12)"
+ },
+ {
+  "t": 5820,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. We should not forget the cost implications for citizens. (point 12)"
+ },
+ {
+  "t": 5850,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. We should not forget the cost implications for citizens. (point 13)"
+ },
+ {
+  "t": 5880,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. Let me add that this also affects municipalities. (point 13)"
+ },
+ {
+  "t": 5910,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. Let me add that this also affects municipalities. (point 13)"
+ },
+ {
+  "t": 5940,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. Let me add that this also affects municipalities. (point 13)"
+ },
+ {
+  "t": 5970,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. We should not forget the cost implications for citizens. (point 13)"
+ },
+ {
+  "t": 6000,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. In my experience the practical side is quite different. (point 13)"
+ },
+ {
+  "t": 6030,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. Let me add that this also affects municipalities. (point 13)"
+ },
+ {
+  "t": 6060,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. I would like to hear what the others think about this. (point 13)"
+ },
+ {
+  "t": 6090,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. I would like to hear what the others think about this. (point 13)"
+ },
+ {
+  "t": 6120,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. I would like to hear what the others think about this. (point 13)"
+ },
+ {
+  "t": 6150,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. We should not forget the cost implications for citizens. (point 13)"
+ },
+ {
+  "t": 6180,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. I would like to hear what the others think about this. (point 13)"
+ },
+ {
+  "t": 6210,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. We should not forget the cost implications for citizens. (point 13)"
+ },
+ {
+  "t": 6240,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. I would like to hear what the others think about this. (point 13)"
+ },
+ {
+  "t": 6270,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. In my experience the practical side is quite different. (point 13)"
+ },
+ {
+  "t": 6300,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. We should not forget the cost implications for citizens. (point 14)"
+ },
+ {
+  "t": 6330,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. I would like to hear what the others think about this. (point 14)"
+ },
+ {
+  "t": 6360,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. Let me add that this also affects municipalities. (point 14)"
+ },
+ {
+  "t": 6390,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. We should not forget the cost implications for citizens. (point 14)"
+ },
+ {
+  "t": 6420,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. Let me add that this also affects municipalities. (point 14)"
+ },
+ {
+  "t": 6450,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. Let me add that this also affects municipalities. (point 14)"
+ },
+ {
+  "t": 6480,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. Let me add that this also affects municipalities. (point 14)"
+ },
+ {
+  "t": 6510,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. Let me add that this also affects municipalities. (point 14)"
+ },
+ {
+  "t": 6540,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. I would like to hear what the others think about this. (point 14)"
+ },
+ {
+  "t": 6570,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. I would like to hear what the others think about this. (point 14)"
+ },
+ {
+  "t": 6600,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. We should not forget the cost implications for citizens. (point 14)"
+ },
+ {
+  "t": 6630,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. We should not forget the cost implications for citizens. (point 14)"
+ },
+ {
+  "t": 6660,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. We should not forget the cost implications for citizens. (point 14)"
+ },
+ {
+  "t": 6690,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. I would like to hear what the others think about this. (point 14)"
+ },
+ {
+  "t": 6720,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. We should not forget the cost implications for citizens. (point 14)"
+ },
+ {
+  "t": 6750,
+  "speaker": "Anna",
+  "text": "I think Switzerland needs to take a much stronger stance on AI regulation. We're falling behind the EU. Let me add that this also affects municipalities. (point 15)"
+ },
+ {
+  "t": 6780,
+  "speaker": "Beat",
+  "text": "I disagree. Over-regulation will kill our startup ecosystem. Zurich and Lausanne are thriving precisely because we haven't strangled innovation. I would like to hear what the others think about this. (point 15)"
+ },
+ {
+  "t": 6810,
+  "speaker": "Clara",
+  "text": "But we need some guardrails. Look at what happened with facial recognition in public spaces \u2014 there was no framework at all. We should not forget the cost implications for citizens. (point 15)"
+ },
+ {
+  "t": 6840,
+  "speaker": "Anna",
+  "text": "Exactly. And it's not just about startups. Public trust matters. People won't adopt AI in healthcare if they don't trust the oversight. Let me add that this also affects municipalities. (point 15)"
+ },
+ {
+  "t": 6870,
+  "speaker": "David",
+  "text": "Healthcare is a good example though. The Swiss approach of sector-specific guidelines has actually worked quite well there. We should not forget the cost implications for citizens. (point 15)"
+ },
+ {
+  "t": 6900,
+  "speaker": "Beat",
+  "text": "I agree with David. A horizontal AI law like the EU AI Act would be too blunt for our system. We should regulate by sector. In my experience the practical side is quite different. (point 15)"
+ },
+ {
+  "t": 6930,
+  "speaker": "Clara",
+  "text": "Sector-specific sounds nice but it creates gaps. What about cross-cutting issues like algorithmic bias? No single sector owns that. We should not forget the cost implications for citizens. (point 15)"
+ },
+ {
+  "t": 6960,
+  "speaker": "David",
+  "text": "That's a fair point. Maybe we need a lightweight federal framework plus sector-specific rules on top. In my experience the practical side is quite different. (point 15)"
+ },
+ {
+  "t": 6990,
+  "speaker": "Anna",
+  "text": "And we absolutely need transparency requirements. Citizens should know when they're interacting with an AI system. We should not forget the cost implications for citizens. (point 15)"
+ },
+ {
+  "t": 7020,
+  "speaker": "Beat",
+  "text": "Transparency yes, but mandatory disclosure for every chatbot interaction is excessive. It should be risk-based. We should not forget the cost implications for citizens. (point 15)"
+ },
+ {
+  "t": 7050,
+  "speaker": "Clara",
+  "text": "I think the bigger issue is data sovereignty. Swiss data should stay in Switzerland, especially for sensitive domains. I would like to hear what the others think about this. (point 15)"
+ },
+ {
+  "t": 7080,
+  "speaker": "David",
+  "text": "Data localization is expensive and impractical for smaller companies. Cloud infrastructure doesn't respect borders. I would like to hear what the others think about this. (point 15)"
+ },
+ {
+  "t": 7110,
+  "speaker": "Anna",
+  "text": "But national security and health data are different. We can't have patient records processed on foreign servers. In my experience the practical side is quite different. (point 15)"
+ },
+ {
+  "t": 7140,
+  "speaker": "Beat",
+  "text": "We already have the FADP for that. Adding AI-specific data rules on top creates regulatory overlap. I would like to hear what the others think about this. (point 15)"
+ },
+ {
+  "t": 7170,
+  "speaker": "Clara",
+  "text": "The FADP wasn't designed for AI. It doesn't address training data, model outputs, or synthetic data at all. Let me add that this also affects municipalities. (point 15)"
+ }
+]

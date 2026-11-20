@@ -11,7 +11,9 @@ from typing import Optional
 from openai import OpenAI
 
 from .languages import LANGUAGE_LABELS
-from .plans import estimate_text_tokens
+from .plans import LlmUsage, estimate_text_tokens
+
+DEFAULT_ANALYSIS_MODEL = "gpt-4o-mini"
 
 _usage_bucket: contextvars.ContextVar[list | None] = contextvars.ContextVar(
     "murmi_llm_usage", default=None
@@ -511,32 +513,41 @@ class AnalysisService:
     def begin_usage(self):
         return _usage_bucket.set([])
 
-    def end_usage(self, token) -> int:
+    def end_usage(self, token) -> list[LlmUsage]:
         bucket = _usage_bucket.get()
         _usage_bucket.reset(token)
-        return int(sum(bucket or []))
+        return list(bucket or [])
 
     def _note_chat_usage(self, response) -> None:
         bucket = _usage_bucket.get()
         if bucket is None:
             return
-        total = 0
+        model = getattr(response, "model", None)
+        if not isinstance(model, str) or not model:
+            model = DEFAULT_ANALYSIS_MODEL
         usage = getattr(response, "usage", None)
-        if usage is not None:
-            raw = getattr(usage, "total_tokens", None)
+
+        def _field(name):
+            raw = getattr(usage, name, None) if usage is not None else None
             if raw is None and isinstance(usage, dict):
-                raw = usage.get("total_tokens")
-            if raw:
-                total = int(raw)
-        if not total:
-            content = ""
-            try:
-                content = response.choices[0].message.content or ""
-            except Exception:
+                raw = usage.get(name)
+            return int(raw) if isinstance(raw, (int, float)) and raw else 0
+
+        prompt_tokens = _field("prompt_tokens")
+        completion_tokens = _field("completion_tokens")
+        if not prompt_tokens and not completion_tokens:
+            total = _field("total_tokens")
+            if total:
+                completion_tokens = total
+            else:
                 content = ""
-            total = estimate_text_tokens(content)
-        if total:
-            bucket.append(int(total))
+                try:
+                    content = response.choices[0].message.content or ""
+                except Exception:
+                    content = ""
+                completion_tokens = estimate_text_tokens(content)
+        if prompt_tokens or completion_tokens:
+            bucket.append((model, prompt_tokens, completion_tokens))
 
     @property
     def client(self):
@@ -1463,7 +1474,7 @@ class AnalysisService:
                 None,
                 partial(
                     self.client.chat.completions.create,
-                    model="gpt-4o-mini",
+                    model=os.environ.get("ANALYSIS_MODEL_STANDARD") or DEFAULT_ANALYSIS_MODEL,
                     temperature=0.3,
                     response_format={"type": "json_object"},
                     messages=[
