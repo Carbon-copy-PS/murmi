@@ -353,6 +353,72 @@ class MeteringTests(LedgerTestBase):
         asyncio.run(self.ledger.flush(db))
         self.assertEqual(len(db.events), 1)  # nothing is written twice
 
+    def test_daily_cap_pauses_a_live_stream_and_it_stays_paused(self):
+        self.host("o", plan_id="organisation")
+        with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "1"}):
+            self.assertIsNone(self.start("o1", host_id="o"))
+            self.assertEqual(self.debit("o1", 60).status, "ok")
+            result = self.debit("o1", 1)
+            self.assertEqual(result.status, "paused")
+            self.assertEqual(result.reason, "daily_cap")
+            self.assertEqual(self.sub("o").seconds_used, 60)
+            # A new UTC day does not revive a stream the cap paused.
+            self.clock.now = NOW + timedelta(days=1)
+            result = self.debit("o1", 1)
+            self.assertEqual(result.status, "paused")
+            self.assertEqual(result.reason, "daily_cap")
+            self.assertEqual(self.sub("o").seconds_used, 60)
+
+    def test_grace_pause_has_no_daily_cap_reason(self):
+        self.host(plan_id="community", seconds_used=COMMUNITY_SECONDS - 1)
+        with mock.patch.dict(os.environ, {"GRACE_BUFFER_MINUTES": "0"}):
+            self.assertIsNone(self.start("s1"))
+            result = self.debit("s1", 5)
+        self.assertEqual(result.status, "paused")
+        self.assertIsNone(result.reason)
+
+    def test_one_debit_spans_subscription_trial_and_grace(self):
+        self.host(plan_id="community", seconds_used=COMMUNITY_SECONDS - 4,
+                  trial_used=FREE_TRIAL_SECONDS - 3)
+        self.assertIsNone(self.start("s1"))
+        result = self.debit("s1", 10)
+        self.assertEqual(result.status, "grace_started")
+        self.assertEqual(self.sub().seconds_used, COMMUNITY_SECONDS)
+        self.assertEqual(self.accounts.hosts["h1"].trial_seconds_used, FREE_TRIAL_SECONDS)
+        self.assertEqual(self.sub().grace_seconds_used, 3)
+        self.assertEqual(result.grace_seconds_left, 1197)
+
+    def test_enhanced_debit_straddling_the_allowance_edge(self):
+        self.host(plan_id="pro", seconds_used=720 * 60 - 10)
+        self.assertIsNone(self.start("s1", quality="enhanced"))
+        result = self.debit("s1", 8)  # 16 billed: 10 allowance + 6 grace
+        self.assertEqual(result.status, "grace_started")
+        self.assertEqual(self.sub().seconds_used, 720 * 60)
+        self.assertEqual(self.sub().grace_seconds_used, 6)
+
+    def test_idle_stream_expires_after_timeout(self):
+        self.host("c", plan_id="community")
+        self.assertIsNone(self.start("c1", host_id="c"))
+        self.debit("c1", 1)
+        self.clock.now = NOW + timedelta(seconds=119)
+        self.assertEqual(self.ledger.expire_idle(self.clock()), [])
+        self.clock.now = NOW + timedelta(seconds=121)
+        self.assertEqual(self.ledger.expire_idle(self.clock()), ["c1"])
+        self.assertEqual(self.ledger.active_streams("c"), 0)
+        self.assertIsNone(self.start("c2", host_id="c"))  # concurrency slot is free again
+        with mock.patch.dict(os.environ, {"STREAM_IDLE_TIMEOUT_SECONDS": "10"}):
+            self.clock.now = NOW + timedelta(seconds=132)
+            self.assertEqual(self.ledger.expire_idle(self.clock()), ["c2"])
+
+    def test_spend_estimate_counts_spend_passes(self):
+        self.host("o", plan_id="organisation")
+        self.assertIsNone(self.start("o1", host_id="o"))
+        self.debit("o1", 60)
+        with mock.patch.dict(os.environ, {"SPEND_PASSES": "1"}):
+            one = self.ledger.spend_today_chf(self.clock())
+        default = self.ledger.spend_today_chf(self.clock())
+        self.assertAlmostEqual(default, 2 * one)
+
     def test_llm_usage_is_unmetered_telemetry(self):
         self.host(plan_id="community")
         self.ledger.record_llm_usage("h1", "S1", [("gpt-4o-mini", 100, 20)])

@@ -61,6 +61,7 @@ class DebitResult:
     status: DebitStatus
     seconds_left: int
     grace_seconds_left: int
+    reason: Optional[str] = None  # why a stream paused other than grace running out
 
 
 @dataclass
@@ -74,6 +75,8 @@ class _Stream:
     carry: float = 0.0
     in_grace: bool = False
     paused: bool = False
+    pause_reason: Optional[str] = None
+    last_frame_at: Optional[datetime] = None
 
 
 @dataclass
@@ -125,8 +128,11 @@ class Ledger:
 
     @staticmethod
     def _spend_chf(raw_seconds: float) -> float:
+        """Estimated provider spend. SPEND_PASSES counts each audio second that many times
+        (default 2: the realtime stream plus the final re-transcription of each turn)."""
         model = os.environ.get("OPENAI_REALTIME_TRANSCRIPTION_MODEL", "gpt-4o-transcribe")
-        return estimate_cost_chf([], raw_seconds, model)
+        passes = max(0.0, _env_float("SPEND_PASSES", 2.0))
+        return estimate_cost_chf([], raw_seconds * passes, model)
 
     def spend_today_chf(self, now: Optional[datetime] = None) -> float:
         return self._spend_chf(self._day(self._now(now)).spend_raw_seconds)
@@ -198,6 +204,7 @@ class Ledger:
             source=source,
             multiplier=enhanced_multiplier() if quality == "enhanced" else 1.0,
             pass_id=pass_id,
+            last_frame_at=now,
         )
         return None
 
@@ -205,6 +212,19 @@ class Ledger:
         stream = self._streams.pop(stream_id, None)
         if stream is not None:
             self._dirty.add(stream.host_id)
+
+    def expire_idle(self, now: Optional[datetime] = None) -> list[str]:
+        """End streams that sent no frame for STREAM_IDLE_TIMEOUT_SECONDS (default 120)
+        and return their ids, so a lost stop never holds a concurrency slot."""
+        now = self._now(now)
+        timeout = timedelta(seconds=max(1.0, _env_float("STREAM_IDLE_TIMEOUT_SECONDS", 120)))
+        expired = [
+            s.stream_id for s in self._streams.values()
+            if s.last_frame_at is not None and now - s.last_frame_at > timeout
+        ]
+        for stream_id in expired:
+            self.end_stream(stream_id)
+        return expired
 
     # --- debit -------------------------------------------------------------------
 
@@ -235,11 +255,18 @@ class Ledger:
         if stream is None:
             return DebitResult("blocked", 0, 0)
         if stream.paused:
-            return DebitResult("paused", 0, 0)
+            return DebitResult("paused", 0, 0, stream.pause_reason)
         now = self._now(now)
+        stream.last_frame_at = now
         state = self.accounts.state(stream.host_id, now)
         if state is None or not state.email_verified:
             return DebitResult("blocked", 0, 0)
+        cap_seconds = _env_float("ACCOUNT_DAILY_MINUTES_CAP", 600) * 60
+        if self._day(now).host_seconds.get(stream.host_id, 0) >= cap_seconds:
+            # Backstop for runaway streams. Paused for good: a new UTC day does not revive it.
+            stream.paused = True
+            stream.pause_reason = "daily_cap"
+            return DebitResult("paused", 0, 0, "daily_cap")
 
         raw = max(0.0, float(raw_seconds or 0.0))
         stream.carry += raw * stream.multiplier

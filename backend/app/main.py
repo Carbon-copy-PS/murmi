@@ -183,9 +183,25 @@ async def flush_ledger() -> None:
         print(f"Metering flush error: {exc}")
 
 
+async def expire_idle_streams(now: datetime | None = None) -> None:
+    """End ledger streams with no frames for STREAM_IDLE_TIMEOUT_SECONDS and drop their
+    mapping; a still-recording session starts a fresh stream on its next frame."""
+    expired = set(ledger.expire_idle(now or _utcnow()))
+    if not expired:
+        return
+    for session_id, entry in list(recording_streams.items()):
+        if entry[1] in expired:
+            recording_streams.pop(session_id, None)
+            _billing_state_sent_at.pop(entry[1], None)
+
+
 async def metering_flush_loop():
     while True:
         await asyncio.sleep(METERING_FLUSH_SECONDS)
+        try:
+            await expire_idle_streams()
+        except Exception as exc:
+            print(f"Metering idle check error: {exc}")
         await flush_ledger()
 
 
@@ -288,7 +304,7 @@ async def pause_ai(session_id: str, result: DebitResult) -> None:
     session = sessions.get(session_id)
     if session is None:
         return
-    code = "ai_paused"
+    code = result.reason or "ai_paused"
     if result.status != "paused":
         ent = session_entitlements(session, _utcnow())
         code = ent.block_reason or "allowance_exhausted"
@@ -1423,8 +1439,13 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
 
                 entry = recording_streams.get(session_id)
-                if entry is None or entry[0] != participant_id:
-                    # e.g. recording=True restored after a restart, or a new recorder.
+                if (
+                    entry is None
+                    or entry[0] != participant_id
+                    or (billing_enabled() and not ledger.has_stream(entry[1]))
+                ):
+                    # e.g. recording=True restored after a restart, a new recorder,
+                    # or a stream that expired while idle.
                     reason = await begin_recording_stream(session_id, participant_id)
                     if reason:
                         await stop_for_plan_limit(session_id, reason, participant_id)
@@ -2019,7 +2040,15 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             await sessions.broadcast_hosts(session_id)
             await sessions.broadcast_presence(session_id)
             if leave_result.get("recording_stopped"):
+                await end_recording_stream(session_id)
                 await sessions.broadcast(session_id, {"type": "recording_stopped"})
+    finally:
+        # Any exit (disconnect or a handler error) frees this socket's stream, unless the
+        # participant already reconnected on a newer socket that now owns the recording.
+        current_session = sessions.get(session_id)
+        current = current_session.participants.get(participant_id) if current_session else None
+        if current is None or current.websocket is websocket:
+            await end_recording_stream(session_id, participant_id)
 
 
 async def _resolve_public_session(public_id: str) -> Optional[str]:

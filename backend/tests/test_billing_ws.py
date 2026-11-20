@@ -252,6 +252,73 @@ class BillingWebsocketTests(unittest.TestCase):
         self.assertEqual(messages[-1]["code"], "cgNeedsVotes")
         self.assertNotIn("plan_limit", [m.get("type") for m in messages])
 
+    def test_daily_cap_pauses_live_stream_with_daily_cap_code(self):
+        _host_id, session_id = self._owned_session(seconds_left=600)
+        owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
+        with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "0.02"}):  # 1.2 s
+            owner.send_json({"type": "set_recording", "recording": True})
+            _recv_until(owner, _type("recording_started"))
+            seen = []
+            for _ in range(3):
+                owner.send_json({"type": "audio_frame", "audio": ONE_SECOND_FRAME})
+                seen.extend(_drain(owner))
+        limits = [m["code"] for m in seen if m.get("type") == "plan_limit"]
+        self.assertEqual(limits, ["daily_cap"])
+        self.assertEqual(len(self.bridge.frames), 2)
+        self.assertFalse(sessions.get(session_id).recording)
+
+    def test_handler_crash_frees_the_stream(self):
+        host_id, session_id = self._owned_session(seconds_left=600)
+        ws = self.client.websocket_connect(f"/ws/{session_id}")
+        ws.__enter__()
+        ws.send_json({"type": "join", "name": "Owner", "wantsHost": True, "clientId": "owner-client"})
+        _recv_until(ws, _type("joined"))
+        ws.send_json({"type": "set_recording", "recording": True})
+        _recv_until(ws, _type("recording_started"))
+        self.assertEqual(ledger.active_streams(host_id), 1)
+        with mock.patch.object(sessions, "vote_matrix", side_effect=RuntimeError("boom")):
+            ws.send_json({"type": "get_results"})
+            with self.assertRaises(Exception):
+                ws.receive_json()
+        try:
+            ws.__exit__(None, None, None)
+        except Exception:
+            pass
+        self.assertEqual(ledger.active_streams(host_id), 0)
+        self.assertEqual(main_mod.recording_streams, {})
+
+    def test_idle_stream_is_expired_and_mapping_cleared(self):
+        from datetime import datetime, timezone
+
+        host_id, session_id = self._owned_session(seconds_left=600)
+        owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
+        owner.send_json({"type": "set_recording", "recording": True})
+        _recv_until(owner, _type("recording_started"))
+        self.assertEqual(ledger.active_streams(host_id), 1)
+        later = datetime.now(timezone.utc) + timedelta(seconds=121)
+        asyncio.run(main_mod.expire_idle_streams(now=later))
+        self.assertEqual(ledger.active_streams(host_id), 0)
+        self.assertEqual(main_mod.recording_streams, {})
+        # Still recording: the next frame starts a fresh stream instead of pausing AI.
+        owner.send_json({"type": "audio_frame", "audio": ONE_SECOND_FRAME})
+        _drain(owner)
+        self.assertEqual(ledger.active_streams(host_id), 1)
+        self.assertEqual(len(self.bridge.frames), 1)
+
+    def test_host_leaving_ends_the_session_stream(self):
+        host_id, session_id = self._owned_session(seconds_left=600)
+        ws = self.client.websocket_connect(f"/ws/{session_id}")
+        ws.__enter__()
+        ws.send_json({"type": "join", "name": "Owner", "wantsHost": True, "clientId": "owner-client"})
+        _recv_until(ws, _type("joined"))
+        participant, _ = self._join(TestClient(app), session_id, "Pat", "pat-client", False)
+        ws.send_json({"type": "set_recording", "recording": True})
+        _recv_until(ws, _type("recording_started"))
+        ws.__exit__(None, None, None)
+        _recv_until(participant, _type("recording_stopped"))
+        self.assertEqual(ledger.active_streams(host_id), 0)
+        self.assertEqual(main_mod.recording_streams, {})
+
 
 class SessionOwnershipTests(unittest.TestCase):
     def setUp(self):
