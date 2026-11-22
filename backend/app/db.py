@@ -1613,6 +1613,18 @@ class Database:
             if marker is None:
                 await db.rollback()
                 return None
+            # Ownerless sessions predate organiser accounts (written under the old
+            # self-host TTL). They have no plan, so keep them: never expire. Runs first so
+            # the span-based steps below only see owned sessions.
+            keep = await db.execute(
+                update(SessionRow)
+                .where(
+                    SessionRow.owner_host_id.is_(None),
+                    SessionRow.expires_at
+                    < SessionRow.created_at + timedelta(seconds=NEVER_EXPIRES_SECONDS),
+                )
+                .values(expires_at=SessionRow.created_at + timedelta(seconds=NEVER_EXPIRES_SECONDS))
+            )
             # The 90-day step runs first: once a short row is raised its span grows,
             # so running the 48-hour step first would let the next step match it again.
             long = await db.execute(
@@ -1626,7 +1638,11 @@ class Database:
                 .values(expires_at=short_until)
             )
             await db.commit()
-        return {"short": int(short.rowcount or 0), "long": int(long.rowcount or 0)}
+        return {
+            "short": int(short.rowcount or 0),
+            "long": int(long.rowcount or 0),
+            "kept_ownerless": int(keep.rowcount or 0),
+        }
 
     async def expired_sessions(
         self, now: datetime, limit: int, exclude_ids=()

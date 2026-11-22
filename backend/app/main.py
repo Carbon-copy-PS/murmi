@@ -583,7 +583,8 @@ async def grandfather_retention() -> None:
     if result is not None:
         print(
             "Retention: fresh countdown applied to "
-            f"{result['short']} short-retention and {result['long']} 90-day session(s)"
+            f"{result['short']} short-retention and {result['long']} 90-day session(s); "
+            f"{result.get('kept_ownerless', 0)} ownerless session(s) kept"
         )
 
 

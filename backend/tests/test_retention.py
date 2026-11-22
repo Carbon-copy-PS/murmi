@@ -384,10 +384,12 @@ class DatabaseRetentionSqlTests(unittest.TestCase):
     def test_grandfather_first_run_extends_and_records_marker(self):
         session = _CapturingSession(["retention_grandfather_v1"])
         result = asyncio.run(self._db(session).grandfather_retention())
-        self.assertEqual(result, {"short": 3, "long": 3})
+        self.assertEqual(result, {"short": 3, "long": 3, "kept_ownerless": 3})
         self.assertTrue(session.committed)
         sql = [_sql(s) for s in session.statements]
-        self.assertEqual(len(sql), 3)
+        self.assertEqual(len(sql), 4)
+        # ownerless legacy rows are kept (never expire), before the span-based steps
+        self.assertIn("sessions.owner_host_id IS NULL", sql[1])
         self.assertIn("INSERT INTO maintenance_markers", sql[0])
         self.assertIn("ON CONFLICT (key) DO NOTHING", sql[0])
         for update_sql in sql[1:]:
@@ -492,19 +494,21 @@ class PostgresRetentionTests(unittest.TestCase):
                 await conn.run_sync(Base.metadata.create_all)
             now = datetime.now(timezone.utc)
             rows = {
-                "free_old": (now - timedelta(days=5), timedelta(hours=48)),
-                "free_new": (now - timedelta(hours=1), timedelta(hours=48)),
-                "comm_old": (now - timedelta(days=200), timedelta(days=90)),
-                "pro": (now - timedelta(days=400), timedelta(seconds=NEVER_EXPIRES_SECONDS)),
+                "free_old": (now - timedelta(days=5), timedelta(hours=48), "h1"),
+                "free_new": (now - timedelta(hours=1), timedelta(hours=48), "h1"),
+                "comm_old": (now - timedelta(days=200), timedelta(days=90), "h2"),
+                "pro": (now - timedelta(days=400), timedelta(seconds=NEVER_EXPIRES_SECONDS), "h3"),
+                # legacy self-host row: no owner, old 48 h TTL -> kept, never purged
+                "legacy": (now - timedelta(days=150), timedelta(hours=48), None),
             }
             async with d.engine.begin() as conn:
-                for sid, (created, span) in rows.items():
+                for sid, (created, span, owner) in rows.items():
                     await conn.execute(text(
-                        "INSERT INTO sessions (id, created_at, expires_at, current_round, threshold, "
+                        "INSERT INTO sessions (id, owner_host_id, created_at, expires_at, current_round, threshold, "
                         "vote_type, voting_open, voting_lifetime_hours, report_status, report_version, "
                         "common_ground_mode, vote_comments_public, analysis_quality, ai_paused, recommendations_used) "
-                        "VALUES (:id, :c, :e, 1, 5, 'likert', true, 24, 'none', 0, 'policy', true, 'standard', false, 0)"
-                    ), {"id": sid, "c": created, "e": created + span})
+                        "VALUES (:id, :o, :c, :e, 1, 5, 'likert', true, 24, 'none', 0, 'policy', true, 'standard', false, 0)"
+                    ), {"id": sid, "o": owner, "c": created, "e": created + span})
                     await conn.execute(text(
                         "INSERT INTO statements (id, session_id, text, round, approved, custom, tension, edited, created_at) "
                         "VALUES (:i, :s, 'x', 1, true, false, false, false, 0)"), {"i": sid + "_st", "s": sid})
@@ -526,7 +530,7 @@ class PostgresRetentionTests(unittest.TestCase):
                         {"i": sid + "_r", "s": sid})
 
             first = await d.grandfather_retention(now)
-            self.assertEqual(first, {"short": 2, "long": 1})
+            self.assertEqual(first, {"short": 2, "long": 1, "kept_ownerless": 1})
             self.assertIsNone(await d.grandfather_retention(now + timedelta(hours=1)))  # idempotent
             self.assertEqual(await d.expired_sessions(now, 100), [])  # nothing due on deploy
             expiries = {
@@ -535,17 +539,20 @@ class PostgresRetentionTests(unittest.TestCase):
             self.assertEqual(expiries["free_old"], now + timedelta(hours=48))
             self.assertEqual(expiries["free_new"], now + timedelta(hours=48))
             self.assertEqual(expiries["comm_old"], now + timedelta(days=90))
+            self.assertEqual(
+                expiries["legacy"], rows["legacy"][0] + timedelta(seconds=NEVER_EXPIRES_SECONDS)
+            )
 
             later = now + timedelta(hours=49)
             due = [r["id"] for r in await d.expired_sessions(later, 100)]
             self.assertEqual(sorted(due), ["free_new", "free_old"])
             self.assertEqual(sorted(await d.delete_expired_sessions(due, later)), sorted(due))
             remaining = {r[0] for r in await self._fetch(d, "SELECT id FROM sessions")}
-            self.assertEqual(remaining, {"comm_old", "pro"})
+            self.assertEqual(remaining, {"comm_old", "pro", "legacy"})
             for table in ("statements", "votes", "transcript_entries", "participants",
                           "common_ground_runs", "report_snapshots"):
                 left = {r[0] for r in await self._fetch(d, f"SELECT session_id FROM {table}")}
-                self.assertEqual(left, {"comm_old", "pro"}, table)
+                self.assertEqual(left, {"comm_old", "pro", "legacy"}, table)
         finally:
             await d.engine.dispose()
             async with admin.begin() as conn:
