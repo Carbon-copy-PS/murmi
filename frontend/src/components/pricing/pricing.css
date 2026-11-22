@@ -290,6 +290,12 @@
   font-size: 0.88rem;
 }
 
+.pp-yearly-note {
+  margin-top: -0.4rem;
+  color: var(--ds-text-muted);
+  font-size: 0.8rem;
+}
+
 .pp-allowance {
   color: var(--ds-text-muted);
   font-size: 0.86rem;

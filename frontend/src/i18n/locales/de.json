@@ -775,6 +775,8 @@
     "recommended": "Empfohlen",
     "current": "Aktueller Plan",
     "perMonth": "/ Monat",
+    "perYear": "/ Jahr",
+    "yearlyNote": "Jährliche Abrechnung. Sie sparen {{percent}} %.",
     "forever": "keine Karte nötig",
     "oneTime": "einmalig",
     "minutes": "{{count}} Min.",

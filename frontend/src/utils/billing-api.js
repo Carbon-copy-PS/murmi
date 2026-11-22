@@ -41,7 +41,9 @@ export const resendVerification = () => post('/api/auth/resend-verification')
 export const forgotPassword = (email) => post('/api/auth/forgot', { email })
 export const resetPassword = (token, password) => post('/api/auth/reset', { token, password })
 
-export const startCheckout = (plan, returnTo) => post('/api/billing/checkout', { plan, returnTo })
+/** `interval` is 'monthly' (default) or 'yearly' (subscriptions only, when annual billing is on). */
+export const startCheckout = (plan, returnTo, interval = 'monthly') =>
+  post('/api/billing/checkout', { plan, returnTo, interval })
 export const openPortal = (returnTo) => post('/api/billing/portal', { returnTo })
 export const confirmCheckout = (cs) => post('/api/billing/confirm', { cs })
 
@@ -56,8 +58,8 @@ export const fetchNonprofitApplication = () => get('/api/nonprofit/application')
  * A plan set up by the Murmi team (manual Partner) has nothing to manage in the portal: the
  * result then carries code `existing_subscription`, shown as `pricing.errors.existing_subscription`.
  */
-export async function goToCheckout(plan, returnTo = '/dashboard') {
-  const res = await startCheckout(plan, returnTo)
+export async function goToCheckout(plan, returnTo = '/dashboard', interval = 'monthly') {
+  const res = await startCheckout(plan, returnTo, interval)
   if (res.ok && res.data?.url) {
     window.location.assign(res.data.url)
     return res
@@ -80,14 +82,30 @@ export async function goToPortal(returnTo = '/pricing') {
 
 // A paid plan chosen while signed out: kept for this tab until sign-in completes.
 const PENDING_PLAN_KEY = 'murmi.pendingPlan'
+const PENDING_INTERVAL_KEY = 'murmi.pendingInterval'
 export const CHECKOUT_PLANS = ['community', 'pro', 'organisation', 'event_pass']
+export const BILLING_INTERVALS = ['monthly', 'yearly']
 
-export function setPendingPlan(plan) {
+export function setPendingPlan(plan, interval = 'monthly') {
   try {
-    if (plan) sessionStorage.setItem(PENDING_PLAN_KEY, plan)
-    else sessionStorage.removeItem(PENDING_PLAN_KEY)
+    if (plan) {
+      sessionStorage.setItem(PENDING_PLAN_KEY, plan)
+      sessionStorage.setItem(PENDING_INTERVAL_KEY, interval)
+    } else {
+      sessionStorage.removeItem(PENDING_PLAN_KEY)
+      sessionStorage.removeItem(PENDING_INTERVAL_KEY)
+    }
   } catch {
     /* storage unavailable */
+  }
+}
+
+export function getPendingInterval() {
+  try {
+    const interval = sessionStorage.getItem(PENDING_INTERVAL_KEY)
+    return BILLING_INTERVALS.includes(interval) ? interval : 'monthly'
+  } catch {
+    return 'monthly'
   }
 }
 

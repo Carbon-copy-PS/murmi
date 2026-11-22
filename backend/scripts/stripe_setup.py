@@ -26,7 +26,6 @@ PRODUCTS = {
 }
 SUBSCRIPTION_PLANS = ("community", "pro", "organisation")
 MONTHLY_CHF_CENTS = {"community": 1200, "pro": 3900, "organisation": 14900}
-YEARLY_CHF_CENTS = {"community": 11900, "pro": 38900, "organisation": 148900}  # ~17% off
 EVENT_PASS_CHF_CENTS = 1900
 COUPON_ID = "murmi_nonprofit_50"
 # Electronically supplied services; adjust in the Dashboard if your tax advisor says otherwise.
@@ -46,12 +45,25 @@ WEBHOOK_EVENTS = (
 )
 
 
-def _lookup_key(plan_id: str) -> str:
+def _plans():
     try:
         from ..app.plans import PLANS  # imported as backend.scripts.stripe_setup
     except ImportError:
         from app.plans import PLANS  # run as `python -m scripts.stripe_setup` from backend/
-    return PLANS[plan_id].stripe_lookup_key
+    return PLANS
+
+
+def _lookup_key(plan_id: str) -> str:
+    return _plans()[plan_id].stripe_lookup_key
+
+
+def _yearly_lookup_key(plan_id: str) -> str:
+    return _plans()[plan_id].stripe_lookup_key_yearly
+
+
+def yearly_chf_cents(plan_id: str) -> int:
+    """From plans.py, the single source of prices (about 17% off twelve months)."""
+    return int(_plans()[plan_id].price_chf_yearly * 100)
 
 
 def price_specs(annual: bool) -> list[dict]:
@@ -79,9 +91,9 @@ def price_specs(annual: bool) -> list[dict]:
             {
                 "plan": plan,
                 "product": PRODUCTS[plan][0],
-                "lookup_key": _lookup_key(plan).replace("_monthly", "_yearly"),
+                "lookup_key": _yearly_lookup_key(plan),
                 "currency": "chf",
-                "unit_amount": YEARLY_CHF_CENTS[plan],
+                "unit_amount": yearly_chf_cents(plan),
                 "recurring": {"interval": "year"},
             }
             for plan in SUBSCRIPTION_PLANS
@@ -189,7 +201,13 @@ class Setup:
         else:
             self.existing.append(f"coupon {COUPON_ID}")
 
-    def portal(self, monthly_prices: dict[str, str]) -> None:
+    def existing_price(self, lookup_key: str) -> Optional[str]:
+        found = self.client.v1.prices.list(
+            params={"lookup_keys": [lookup_key], "active": True, "limit": 1}
+        )
+        return found.data[0].id if found.data else None
+
+    def portal(self, plan_prices: dict[str, list[str]]) -> None:
         features = {
             "customer_update": {"enabled": True, "allowed_updates": ["email", "address", "tax_id"]},
             "invoice_history": {"enabled": True},
@@ -203,12 +221,16 @@ class Setup:
                 "enabled": True,
                 "default_allowed_updates": ["price"],
                 "products": [
-                    {"product": PRODUCTS[p][0], "prices": [monthly_prices[p]]}
+                    {"product": PRODUCTS[p][0], "prices": plan_prices[p]}
                     for p in SUBSCRIPTION_PLANS
                 ],
-                # Upgrades: prorated and invoiced at once. Downgrades: at the period end.
+                # Upgrades (and monthly -> yearly): prorated and invoiced at once.
+                # Downgrades and yearly -> monthly: at the period end.
                 "proration_behavior": "always_invoice",
-                "schedule_at_period_end": {"conditions": [{"type": "decreasing_item_amount"}]},
+                "schedule_at_period_end": {"conditions": [
+                    {"type": "decreasing_item_amount"},
+                    {"type": "shortening_interval"},
+                ]},
             },
         }
         params: dict[str, Any] = {
@@ -248,15 +270,18 @@ class Setup:
             (p["product"], tuple(sorted(p["prices"])))
             for p in features["subscription_update"]["products"]
         }
-        conditions = [
+        conditions = sorted(
             c.get("type") for c in ((update.get("schedule_at_period_end") or {}).get("conditions") or [])
-        ]
+        )
+        wanted_conditions = sorted(
+            c["type"] for c in features["subscription_update"]["schedule_at_period_end"]["conditions"]
+        )
         return bool(
             config.get("active")
             and update.get("enabled")
             and products == wanted
             and update.get("proration_behavior") == "always_invoice"
-            and conditions == ["decreasing_item_amount"]
+            and conditions == wanted_conditions
             and cancel.get("enabled")
             and cancel.get("mode") == "at_period_end"
             and (f.get("payment_method_update") or {}).get("enabled")
@@ -266,13 +291,20 @@ class Setup:
     def run(self, annual: bool) -> int:
         for plan in PRODUCTS:
             self.product(*PRODUCTS[plan])
-        monthly: dict[str, str] = {}
+        prices: dict[str, list[str]] = {p: [] for p in SUBSCRIPTION_PLANS}
         for spec in price_specs(annual):
             price_id = self.price(spec)
-            if spec["plan"] in SUBSCRIPTION_PLANS and spec["recurring"] == {"interval": "month"}:
-                monthly[spec["plan"]] = price_id
+            if spec["plan"] in SUBSCRIPTION_PLANS:
+                prices[spec["plan"]].append(price_id)
+        if not annual:
+            # Keep yearly prices created by an earlier --annual run switchable in the
+            # Portal (customers on them must still be able to change plan).
+            for plan in SUBSCRIPTION_PLANS:
+                yearly = self.existing_price(_yearly_lookup_key(plan))
+                if yearly:
+                    prices[plan].append(yearly)
         self.coupon()
-        self.portal(monthly)
+        self.portal(prices)
         return 1 if self.problems else 0
 
 
@@ -316,7 +348,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     print("\nEnable these webhook events on your endpoint (/api/stripe/webhook):")
     for name in WEBHOOK_EVENTS:
         print(f"  {name}")
-    print("\nLocal development:\n  stripe listen --forward-to localhost:8000/api/stripe/webhook\n"
+    print("\nLocal development (pass the sandbox key: the CLI may be logged into another account):\n"
+          "  stripe listen --api-key \"$STRIPE_SECRET_KEY\" --forward-to localhost:8000/api/stripe/webhook\n"
           "  (put the printed whsec_... into STRIPE_WEBHOOK_SECRET)")
     return code
 

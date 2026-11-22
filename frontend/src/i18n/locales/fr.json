@@ -775,6 +775,8 @@
     "recommended": "Recommandé",
     "current": "Forfait actuel",
     "perMonth": "/ mois",
+    "perYear": "/ an",
+    "yearlyNote": "Facturé chaque année. Vous économisez {{percent}} %.",
     "forever": "sans carte",
     "oneTime": "paiement unique",
     "minutes": "{{count}} min",

@@ -27,7 +27,7 @@ from backend.app.main import app, sessions, startup_safety_checks
 PASSWORD = "password123"
 ME_KEYS = {
     "authenticated", "hostId", "email", "emailVerified", "billingMode", "planId", "planName",
-    "subscriptionStatus", "cancelAtPeriodEnd", "pendingPlanId", "periodEnd", "pastDue",
+    "subscriptionStatus", "cancelAtPeriodEnd", "pendingPlanId", "periodEnd", "billingInterval", "pastDue",
     "pastDueDaysLeft", "minutesLeft", "allowanceMinutes", "minutesUsed", "trialMinutesLeft", "passMinutesLeft",
     "graceMinutesLeft", "aiAllowed", "blockReason", "features", "retentionDays",
     "maxConcurrentStreams", "maxCohosts", "nonprofitStatus", "passes",

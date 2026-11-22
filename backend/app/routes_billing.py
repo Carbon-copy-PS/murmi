@@ -18,7 +18,7 @@ from . import billing
 from .accounts import COOKIE_MAX_AGE_SECONDS, COOKIE_NAME, AccountError, accounts, verify_turnstile
 from .db import NEVER_EXPIRES_SECONDS
 from .entitlements import billing_enabled, entitlements_for
-from .plans import get_plan
+from .plans import BILLING_INTERVALS, get_plan, lookup_key_for
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -301,6 +301,7 @@ _warned_origin_fallback = False
 
 class CheckoutRequest(BaseModel):
     plan: str = ""
+    interval: str = "monthly"  # "monthly" | "yearly" (subscriptions only)
     returnTo: Optional[str] = None
 
 
@@ -389,6 +390,15 @@ async def billing_checkout(body: CheckoutRequest, request: Request):
     plan = get_plan(body.plan) if body.plan in billing.CHECKOUT_PLANS else None
     if plan is None:
         raise HTTPException(status_code=400, detail={"code": "invalid_plan"})
+    interval = body.interval or "monthly"
+    if interval not in BILLING_INTERVALS:
+        raise HTTPException(status_code=400, detail={"code": "invalid_interval"})
+    if interval == "yearly" and (
+        plan.id not in billing.SUBSCRIPTION_PLANS or lookup_key_for(plan, "yearly") is None
+    ):
+        raise HTTPException(status_code=400, detail={"code": "invalid_interval"})
+    if interval == "yearly" and not billing.annual_enabled():
+        raise HTTPException(status_code=400, detail={"code": "annual_unavailable"})
     base = _billing_base_url(request)
     if base is None:
         raise _not_configured()
@@ -408,7 +418,7 @@ async def billing_checkout(body: CheckoutRequest, request: Request):
             raise HTTPException(status_code=409, detail={"code": "use_portal", "portalUrl": portal_url})
         customer = await billing._call(gateway.ensure_customer, host.id, host.email, host.stripe_customer_id)
         await billing.set_customer_id(host.id, customer)
-        price_id = await billing._call(gateway.price_id, plan.stripe_lookup_key)
+        price_id = await billing._call(gateway.price_id, lookup_key_for(plan, interval))
         cs_id, url = await billing._call(
             gateway.create_checkout,
             customer=customer,
@@ -418,7 +428,7 @@ async def billing_checkout(body: CheckoutRequest, request: Request):
             success_url=base + _with_query(return_to, "checkout=success&cs={CHECKOUT_SESSION_ID}"),
             cancel_url=base + _with_query(return_to, "checkout=cancel"),
             coupon=billing.nonprofit_coupon_for(host, plan.id, now),
-            idempotency_key=billing.checkout_idempotency_key(host.id, plan.id, now),
+            idempotency_key=billing.checkout_idempotency_key(host.id, plan.id, now, interval),
             automatic_tax=billing.prices_include_vat(),
             expires_at=billing.checkout_expires_at(now),
         )

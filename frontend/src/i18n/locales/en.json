@@ -775,6 +775,8 @@
     "recommended": "Recommended",
     "current": "Current plan",
     "perMonth": "/ month",
+    "perYear": "/ year",
+    "yearlyNote": "Billed yearly. Save {{percent}}%.",
     "forever": "no card needed",
     "oneTime": "one-time",
     "minutes": "{{count}} min",

@@ -775,6 +775,8 @@
     "recommended": "推薦",
     "current": "目前方案",
     "perMonth": "/ 月",
+    "perYear": "/ 年",
+    "yearlyNote": "按年計費，可省 {{percent}}%。",
     "forever": "不需信用卡",
     "oneTime": "一次性",
     "minutes": "{{count}} 分鐘",

@@ -7,6 +7,7 @@ import {
   fetchBillingConfig,
   fetchMe,
   fetchPlans,
+  getPendingInterval,
   getPendingPlan,
   goToCheckout,
   goToPortal,
@@ -51,7 +52,10 @@ function PlanCard({ plan, account, busy, onChoose, onManage, language, interval 
   const signedIn = Boolean(account?.authenticated)
   const isCurrent = signedIn && account.planId === plan.id
   const yearly = interval === 'year' && plan.priceChfYearly != null
-  const price = yearly ? plan.priceChfYearly / 12 : plan.priceChf
+  const price = yearly ? plan.priceChfYearly : plan.priceChf
+  const saving = yearly && plan.priceChf
+    ? Math.round(100 * (1 - plan.priceChfYearly / (12 * plan.priceChf)))
+    : 0
   const amount = formatDuration(plan.allowanceMinutes, t)
   const includesKey = `pricing.plans.${plan.id}.includes`
   const includes = i18n.exists(includesKey) ? t(includesKey) : ''
@@ -74,7 +78,7 @@ function PlanCard({ plan, account, busy, onChoose, onManage, language, interval 
       <button
         type="button"
         className={`pp-cta${plan.recommended ? ' is-primary' : ''}`}
-        onClick={() => onChoose(plan.id)}
+        onClick={() => onChoose(plan.id, yearly ? 'yearly' : 'monthly')}
         disabled={busy}
         data-testid={`pricing-cta-${plan.id}`}
       >
@@ -96,8 +100,15 @@ function PlanCard({ plan, account, busy, onChoose, onManage, language, interval 
       <p className="pp-who">{t(`pricing.plans.${plan.id}.who`)}</p>
       <p className="pp-price">
         <span className="pp-amount">{formatChf(price, language)}</span>
-        <span className="pp-per">{isFree ? t('pricing.forever') : t('pricing.perMonth')}</span>
+        <span className="pp-per">
+          {isFree ? t('pricing.forever') : yearly ? t('pricing.perYear') : t('pricing.perMonth')}
+        </span>
       </p>
+      {yearly && (
+        <p className="pp-yearly-note" data-testid={`pricing-yearly-note-${plan.id}`}>
+          {t('pricing.yearlyNote', { percent: saving })}
+        </p>
+      )}
       <p className="pp-allowance">
         <strong>{amount}</strong>{' '}
         {isFree ? t('pricing.allowanceOnce') : t('pricing.allowanceMonth')}
@@ -118,6 +129,7 @@ export default function PricingPage() {
   const [account, setAccount] = useState(null)
   const [interval, setIntervalChoice] = useState('month')
   const [dialogPlan, setDialogPlan] = useState(null)
+  const [dialogInterval, setDialogInterval] = useState('monthly')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [partnerOpen, setPartnerOpen] = useState(false)
@@ -139,11 +151,11 @@ export default function PricingPage() {
     }
   }, [t])
 
-  const checkout = useCallback(async (planId) => {
+  const checkout = useCallback(async (planId, billingInterval = 'monthly') => {
     setError('')
     setBusy(planId)
     setPendingPlan(null)
-    const res = await goToCheckout(planId, CHECKOUT_RETURN)
+    const res = await goToCheckout(planId, CHECKOUT_RETURN, billingInterval)
     if (!res.ok) {
       setBusy('')
       setError(t(`pricing.errors.${res.code}`, { defaultValue: t('pricing.errors.unknown') }))
@@ -159,21 +171,30 @@ export default function PricingPage() {
     window.history?.replaceState?.(null, '', '/pricing')
     const pending = getPendingPlan()
     if (!pending) return
-    if (account.authenticated && account.emailVerified) checkout(pending)
+    const pendingInterval = getPendingInterval()
+    setDialogInterval(pendingInterval)
+    if (account.authenticated && account.emailVerified) checkout(pending, pendingInterval)
     else setDialogPlan(pending)
   }, [account, checkout])
 
-  function choose(planId) {
+  // Only subscriptions can be billed yearly, and only while annual billing is on.
+  function intervalFor(planId, requested) {
+    return requested === 'yearly' && config.annualEnabled && planId !== EVENT_PASS_ID ? 'yearly' : 'monthly'
+  }
+
+  function choose(planId, requested = 'monthly') {
+    const billingInterval = intervalFor(planId, requested)
     setError('')
     if (account?.billingMode === 'off') {
       setError(t('pricing.errors.billing_not_configured'))
       return
     }
     if (account?.authenticated && account.emailVerified) {
-      checkout(planId)
+      checkout(planId, billingInterval)
       return
     }
-    setPendingPlan(planId)
+    setPendingPlan(planId, billingInterval)
+    setDialogInterval(billingInterval)
     setDialogPlan(planId)
   }
 
@@ -197,7 +218,7 @@ export default function PricingPage() {
     if (next?.emailVerified && dialogPlan) {
       const planId = dialogPlan
       setDialogPlan(null)
-      checkout(planId)
+      checkout(planId, dialogInterval)
     }
   }
 

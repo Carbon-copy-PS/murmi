@@ -52,6 +52,10 @@ class Plan:
     nonprofit_eligible: bool
     recommended: bool
     features: PlanFeatures
+    # Annual billing (behind ANNUAL_BILLING_ENABLED): about 17% off twelve months.
+    # The allowance still resets monthly within a yearly term.
+    price_chf_yearly: Optional[Decimal] = None
+    stripe_lookup_key_yearly: Optional[str] = None
 
 
 _NO_FEATURES = PlanFeatures(
@@ -135,6 +139,8 @@ COMMUNITY = Plan(
     nonprofit_eligible=True,
     recommended=True,
     features=_COMMUNITY_FEATURES,
+    price_chf_yearly=Decimal(119),
+    stripe_lookup_key_yearly="murmi_community_yearly",
 )
 
 PRO = Plan(
@@ -151,6 +157,8 @@ PRO = Plan(
     nonprofit_eligible=True,
     recommended=False,
     features=_PRO_FEATURES,
+    price_chf_yearly=Decimal(389),
+    stripe_lookup_key_yearly="murmi_pro_yearly",
 )
 
 ORGANISATION = Plan(
@@ -167,6 +175,8 @@ ORGANISATION = Plan(
     nonprofit_eligible=True,
     recommended=False,
     features=_ORGANISATION_FEATURES,
+    price_chf_yearly=Decimal(1489),
+    stripe_lookup_key_yearly="murmi_organisation_yearly",
 )
 
 EVENT_PASS = Plan(
@@ -205,6 +215,26 @@ PLANS: dict[str, Plan] = {
     plan.id: plan for plan in (FREE, COMMUNITY, PRO, ORGANISATION, EVENT_PASS, PARTNER)
 }
 PUBLIC_PLAN_ORDER = ("free", "community", "pro", "organisation")
+
+
+BILLING_INTERVALS = ("monthly", "yearly")
+
+
+def lookup_key_for(plan: Plan, interval: str = "monthly") -> Optional[str]:
+    """The Stripe price lookup key for `plan` billed per `interval`."""
+    if interval == "yearly":
+        return plan.stripe_lookup_key_yearly
+    return plan.stripe_lookup_key
+
+
+def plan_for_lookup_key(lookup_key: Optional[str]) -> Optional[Plan]:
+    """The plan behind a monthly or yearly price lookup key (the same plan for both)."""
+    if not lookup_key:
+        return None
+    for plan in PLANS.values():
+        if lookup_key in (plan.stripe_lookup_key, plan.stripe_lookup_key_yearly):
+            return plan
+    return None
 
 
 def get_plan(plan_id: str | None) -> Optional[Plan]:
@@ -248,6 +278,7 @@ def plan_public(plan: Plan) -> dict:
         "id": plan.id,
         "name": plan.name,
         "priceChf": _price_json(plan.price_chf),
+        "priceChfYearly": _price_json(plan.price_chf_yearly),
         "billing": plan.billing,
         "allowanceMinutes": plan.allowance_minutes,
         "retentionDays": plan.retention_days,

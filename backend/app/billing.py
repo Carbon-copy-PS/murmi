@@ -26,7 +26,7 @@ from . import mailer
 from .accounts import EventPass, Subscription, accounts
 from .entitlements import PAST_DUE_GRACE_DAYS, PassState, billing_enabled, entitlements_for
 from .metering import ledger
-from .plans import EVENT_PASS_VALID_DAYS, PLANS, get_plan
+from .plans import EVENT_PASS_VALID_DAYS, PLANS, get_plan, lookup_key_for, plan_for_lookup_key
 from .stripe_gateway import (
     LiveStripeGateway,
     StripeGateway,
@@ -153,11 +153,10 @@ async def _after_activation(host_id: str) -> None:
 # --- Lookups ------------------------------------------------------------------
 
 def plan_for_lookup(lookup_key: Optional[str]):
-    if not lookup_key:
-        return None
-    for plan in PLANS.values():
-        if plan.stripe_lookup_key == lookup_key and plan.id in SUBSCRIPTION_PLANS:
-            return plan
+    """The subscription plan for a monthly or a yearly price: both resolve to one plan."""
+    plan = plan_for_lookup_key(lookup_key)
+    if plan is not None and plan.id in SUBSCRIPTION_PLANS:
+        return plan
     return None
 
 
@@ -171,12 +170,18 @@ def _plan_for_price(price: Optional[dict]):
     if gateway is None or not price.get("id"):
         return None
     for plan_id in SUBSCRIPTION_PLANS:
-        try:
-            if gateway.price_id(PLANS[plan_id].stripe_lookup_key) == price["id"]:
-                return PLANS[plan_id]
-        except Exception:
-            _log.exception("Price lookup failed for %s", plan_id)
-            return None
+        for interval in ("monthly", "yearly"):
+            key = lookup_key_for(PLANS[plan_id], interval)
+            if not key:
+                continue
+            try:
+                if gateway.price_id(key) == price["id"]:
+                    return PLANS[plan_id]
+            except Exception:
+                if interval == "yearly":
+                    continue  # yearly prices exist only once `stripe_setup --annual` ran
+                _log.exception("Price lookup failed for %s", plan_id)
+                return None
     return None
 
 
@@ -263,6 +268,50 @@ async def set_customer_id(host_id: str, customer_id: str) -> None:
 
 # --- Entitlement sync ---------------------------------------------------------
 
+def add_months(dt: datetime, months: int) -> datetime:
+    """`dt` plus whole calendar months, clamped to the target month's last day."""
+    month0 = dt.month - 1 + months
+    year, month = dt.year + month0 // 12, month0 % 12 + 1
+    days = [31, 29 if (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)) else 28,
+            31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+    return dt.replace(year=year, month=month, day=min(dt.day, days))
+
+
+_MONTHLY_TERM_MAX = timedelta(days=32)
+
+
+def is_long_term(start: Optional[datetime], end: Optional[datetime]) -> bool:
+    """A billing term longer than a month (annual billing)."""
+    return start is not None and end is not None and end - start > _MONTHLY_TERM_MAX
+
+
+def allowance_window(
+    start: Optional[datetime], end: Optional[datetime], now: datetime
+) -> tuple[Optional[datetime], Optional[datetime]]:
+    """The allowance period inside a billing term. Allowances reset monthly, so a yearly
+    term is cut into calendar months counted from its start (the last one ends with the
+    term); a monthly term is its own window."""
+    if not is_long_term(start, end):
+        return start, end
+    start, end, now = _utc(start), _utc(end), _utc(now)
+    k = 0
+    while True:
+        window_end = add_months(start, k + 1)
+        if window_end >= end:
+            return add_months(start, k), end
+        if now < window_end:
+            return add_months(start, k), window_end
+        k += 1
+
+
+def _set_term(row: Subscription, start: Optional[datetime], end: Optional[datetime]) -> None:
+    """Remember a yearly term on the row (its period_* then hold the monthly window)."""
+    if is_long_term(start, end):
+        row.term_start, row.term_end = start, end
+    else:
+        row.term_start = row.term_end = None
+
+
 def _lapsed(sub: Subscription, now: datetime) -> bool:
     since = _utc(sub.past_due_since)
     return since is not None and now - since >= timedelta(days=PAST_DUE_GRACE_DAYS)
@@ -304,6 +353,9 @@ async def apply_stripe_state(
         await _unknown_price(host_id, stripe_id, lookup, status, now)
         return
     start, end = subscription_period(sub)
+    # Annual billing: the allowance still resets monthly. `start`/`end` stay Stripe's
+    # term (renewal detection, scheduled changes); the row's period is the window.
+    window_start, window_end = allowance_window(start, end, now)
     cancel = bool(sub.get("cancel_at_period_end")) or sub.get("cancel_at") is not None
     # May need a (cached) price lookup at Stripe: done before reading the live row.
     pending_plan = await _call(_plan_for_price, schedule_next_price(sub, end))
@@ -331,7 +383,7 @@ async def apply_stripe_state(
             # invoice.paid, subscription.updated or the /me resync sees the new period
             # first; the others find it already open. Done here, with no await since
             # the read, so live debits are only ever zeroed by this one reset.
-            ledger.reset_period(host_id, start, end)
+            ledger.reset_period(host_id, window_start, window_end)
             period_reset = True
         row = live
     elif live is not None and _is_live_row(live):
@@ -354,14 +406,14 @@ async def apply_stripe_state(
             live.pending_plan_id = pending
             live.past_due_since = None
             if start and end:
-                live.period_start, live.period_end = start, end
+                live.period_start, live.period_end = window_start, window_end
             row = live
         else:
             loser = stripe_id
             row = None
     else:
-        period_start = start or now
-        period_end = end or now + timedelta(days=30)
+        period_start = window_start or now
+        period_end = window_end or now + timedelta(days=30)
         past_due_since = now if status == "past_due" else None
         if live is not None:
             # The previous subscription is finished (or there was none): a new
@@ -382,6 +434,8 @@ async def apply_stripe_state(
                 past_due_since=past_due_since, pending_plan_id=pending,
             )
     if row is not None:
+        if start and end:
+            _set_term(row, start, end)
         await _persist_sub(row)
     if loser:
         kept = accounts.subscriptions[host_id].stripe_subscription_id if host_id in accounts.subscriptions else None
@@ -828,9 +882,11 @@ def checkout_expires_at(now: datetime) -> int:
     return (bucket + 1) * CHECKOUT_BUCKET_SECONDS + CHECKOUT_EXPIRY_SECONDS
 
 
-def checkout_idempotency_key(host_id: str, plan_id: str, now: datetime) -> str:
+def checkout_idempotency_key(host_id: str, plan_id: str, now: datetime, interval: str = "monthly") -> str:
     bucket = int(now.timestamp()) // CHECKOUT_BUCKET_SECONDS
-    return hashlib.sha256(f"{host_id}{plan_id}{bucket}".encode()).hexdigest()
+    # Monthly keeps the original key shape; yearly must not reuse a monthly session.
+    suffix = "" if interval == "monthly" else interval
+    return hashlib.sha256(f"{host_id}{plan_id}{suffix}{bucket}".encode()).hexdigest()
 
 
 def nonprofit_coupon_for(host, plan_id: str, now: datetime) -> Optional[str]:
@@ -1268,6 +1324,28 @@ async def roll_partner_periods(now: datetime) -> int:
     return rolled
 
 
+async def roll_yearly_windows(now: datetime) -> int:
+    """Open the next monthly allowance window of yearly subscriptions (unused time does
+    not roll over). Stripe renews the term itself; a window never passes the term end."""
+    now = _utc(now)
+    rolled = 0
+    for host_id, row in list(accounts.subscriptions.items()):
+        if row.term_start is None or row.term_end is None or not row.stripe_subscription_id:
+            continue
+        if row.status not in ("active", "trialing") or now >= _utc(row.term_end):
+            continue
+        start, end = allowance_window(row.term_start, row.term_end, now)
+        current = _utc(row.period_start)
+        if start is None or (current is not None and start <= current):
+            continue
+        ledger.reset_period(host_id, start, end)
+        await _persist_sub(row)
+        await _after_activation(host_id)
+        rolled += 1
+    return rolled
+
+
 async def run_programme_tasks(now: datetime) -> None:
     await run_nonprofit_reminders(now)
     await roll_partner_periods(now)
+    await roll_yearly_windows(now)

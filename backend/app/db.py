@@ -228,6 +228,8 @@ class SubscriptionRow(Base):
     grace_seconds_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     past_due_since: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     pending_plan_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    term_start: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    term_end: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class UsageEventRow(Base):
@@ -605,6 +607,14 @@ class Database:
             await conn.execute(text(
                 "ALTER TABLE subscriptions "
                 "ADD COLUMN IF NOT EXISTS pending_plan_id varchar(32)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE subscriptions "
+                "ADD COLUMN IF NOT EXISTS term_start timestamptz"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE subscriptions "
+                "ADD COLUMN IF NOT EXISTS term_end timestamptz"
             ))
             await conn.execute(text(
                 "ALTER TABLE usage_events "
@@ -1308,7 +1318,7 @@ class Database:
     _SUB_FIELDS = (
         "plan_id", "status", "period_start", "period_end", "stripe_subscription_id",
         "cancel_at_period_end", "seconds_used", "grace_seconds_used", "past_due_since",
-        "pending_plan_id",
+        "pending_plan_id", "term_start", "term_end",
     )
     _PASS_FIELDS = (
         "host_id", "stripe_payment_intent_id", "purchased_at", "expires_at",

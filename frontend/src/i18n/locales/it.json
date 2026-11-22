@@ -775,6 +775,8 @@
     "recommended": "Consigliato",
     "current": "Piano attuale",
     "perMonth": "/ mese",
+    "perYear": "/ anno",
+    "yearlyNote": "Fatturato annualmente. Risparmi il {{percent}}%.",
     "forever": "nessuna carta richiesta",
     "oneTime": "una tantum",
     "minutes": "{{count}} min",

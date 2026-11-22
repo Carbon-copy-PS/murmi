@@ -95,6 +95,10 @@ class Subscription:
     grace_seconds_used: int = 0
     past_due_since: Optional[datetime] = None
     pending_plan_id: Optional[str] = None
+    # Yearly billing term (None when billed monthly). period_* is then the monthly
+    # allowance window inside it.
+    term_start: Optional[datetime] = None
+    term_end: Optional[datetime] = None
 
 
 @dataclass
@@ -427,6 +431,8 @@ class AccountDirectory:
                 grace_seconds_used=int(_row_get(row, "grace_seconds_used") or 0),
                 past_due_since=_utc(_row_get(row, "past_due_since")),
                 pending_plan_id=_row_get(row, "pending_plan_id"),
+                term_start=_utc(_row_get(row, "term_start")),
+                term_end=_utc(_row_get(row, "term_end")),
             )
             if sub.host_id in self.hosts and _paid_row_is_valid(sub):
                 self.subscriptions[sub.host_id] = sub
@@ -850,7 +856,9 @@ class AccountDirectory:
             "subscriptionStatus": sub.status if sub else None,
             "cancelAtPeriodEnd": bool(sub.cancel_at_period_end) if sub else False,
             "pendingPlanId": sub.pending_plan_id if sub else None,
-            "periodEnd": _utc(sub.period_end).isoformat() if sub and sub.period_end else None,
+            # Renewal date: the end of a yearly term, else of the monthly period.
+            "periodEnd": _utc(sub.term_end or sub.period_end).isoformat() if sub and sub.period_end else None,
+            "billingInterval": ("yearly" if sub.term_end else "monthly") if sub and sub.stripe_subscription_id else None,
             "pastDue": ent.past_due,
             "pastDueDaysLeft": ent.past_due_days_left,
             "minutesLeft": (ent.subscription_seconds_left + ent.trial_seconds_left) // 60,
