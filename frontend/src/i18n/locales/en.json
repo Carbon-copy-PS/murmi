@@ -955,6 +955,136 @@
     "yourPlan": "Your plan",
     "minutesLeft": "of AI-powered discussion time left",
     "seePlans": "See plans",
-    "logout": "Sign out"
+    "logout": "Sign out",
+    "documentTitle": "Dashboard — Murmi",
+    "signInTitle": "Sign in to your dashboard",
+    "signInLead": "See your plan, discussion time and past sessions.",
+    "kicker": "Organiser",
+    "title": "Dashboard",
+    "pastDue": {
+      "title": "Your last payment did not go through",
+      "text_one": "Update your payment method within {{count}} day to keep your plan.",
+      "text_other": "Update your payment method within {{count}} days to keep your plan.",
+      "cta": "Update payment method"
+    },
+    "usedTrial": "{{used}} of {{allowance}} free minutes used",
+    "usedPeriod": "{{used}} of {{allowance}} min used this period",
+    "renewsOn": "Renews on {{date}}. Unused time does not roll over.",
+    "endsOn": "Ends on {{date}}. You then move to the Free plan.",
+    "freeOnce": "The free allowance is given once per organiser.",
+    "pendingChange": "Changes to {{plan}} on {{date}}.",
+    "retention_one": "Sessions are kept for {{count}} day.",
+    "retention_other": "Sessions are kept for {{count}} days.",
+    "manageBilling": "Manage billing",
+    "passes": {
+      "title": "Event Passes",
+      "row": "{{left}} · valid until {{date}}",
+      "hint": "Choose the pass when you create a session."
+    },
+    "nonprofit": {
+      "title": "Nonprofit and research programme",
+      "approved": "Your 50% discount is active.",
+      "approvedUntil": "Your 50% discount is active until {{date}}.",
+      "pending": "Your application is being reviewed.",
+      "rejected": "Your last application was not approved."
+    },
+    "history": {
+      "title": "Sessions",
+      "showArchived": "Show archived ({{count}})",
+      "empty": "No sessions yet.",
+      "untitled": "Untitled session",
+      "minutes_one": "{{count}} min of discussion time",
+      "minutes_other": "{{count}} min of discussion time",
+      "participants_one": "{{count}} participant",
+      "participants_other": "{{count}} participants",
+      "archived": "Archived",
+      "expired": "Expired",
+      "open": "Open",
+      "archive": "Archive",
+      "unarchive": "Restore",
+      "archiveLocked": "Archiving is included in the Organisation plan.",
+      "hostName": "Host"
+    },
+    "organisation": {
+      "title": "Organisation",
+      "dpa": "Data processing agreement (DPA)",
+      "support": "Priority support"
+    },
+    "account": {
+      "title": "Account",
+      "deleteHint": "Deleting your account cancels any subscription and signs you out. This cannot be undone.",
+      "delete": "Delete account",
+      "confirmTitle": "Delete your account?",
+      "confirmText": "Your subscription is cancelled and your sign-in is removed. This cannot be undone."
+    }
+  },
+  "billing": {
+    "time": {
+      "hoursMinutesLeft": "{{h}} h {{m}} min left",
+      "hoursLeft": "{{h}} h left",
+      "minutesLeft": "{{m}} min left"
+    },
+    "meter": {
+      "pass": "Event Pass · {{time}}",
+      "pastDue_one": "Payment issue — {{count}} day left",
+      "pastDue_other": "Payment issue — {{count}} days left"
+    },
+    "aiPaused": "AI paused",
+    "banner": {
+      "warn80": "You have used 80% of your AI-powered discussion time ({{left}}).",
+      "dismiss": "Dismiss",
+      "grace": "You're over your discussion time. Murmi will keep listening for up to 20 more minutes so you can finish.",
+      "graceLeft": "{{time}} of extra listening left",
+      "paused": "AI is paused. Voting and existing cards keep working."
+    },
+    "upgrade": {
+      "cta": "Upgrade",
+      "title": "Get more discussion time",
+      "titleLow": "Add discussion time",
+      "titlePaused": "Your discussion time is used up",
+      "titleFeature": "This feature is on a paid plan",
+      "leadPaused": "AI is paused. Voting and existing cards keep working. Choose a plan and come straight back to this room.",
+      "leadFeature": "Choose a plan to unlock it. You come straight back afterwards.",
+      "perMonth": "{{time}} per month",
+      "passMeta": "{{time}}, valid {{days}} days",
+      "passNextSession": "For your next session: a pass funds the rooms you start with it.",
+      "choose": "Choose",
+      "manage": "Manage",
+      "compare": "Compare all plans",
+      "keepVoting": "Keep voting without AI",
+      "notNow": "Not now"
+    },
+    "prestart": {
+      "title": "Low on discussion time",
+      "titleNone": "No discussion time left",
+      "low": "You have {{left}} of AI-powered discussion time. When it runs out, Murmi stops listening; voting keeps working.",
+      "none": "Murmi will not listen or create new cards in this session. Voting and existing cards keep working.",
+      "continue": "Continue anyway"
+    },
+    "checkout": {
+      "successRoom": "Discussion time added — you can restart the microphone.",
+      "success": "Thank you — your purchase is active.",
+      "pending": "Your payment is being confirmed. Your plan updates in a moment.",
+      "cancelled": "Checkout cancelled. Nothing was charged."
+    },
+    "limits": {
+      "daily_cap": "The daily listening limit for this account is reached. Voting keeps working.",
+      "email_unverified": "Confirm your email to use AI features.",
+      "no_owner": "AI features are not available in this session.",
+      "global_spend_limit": "AI listening is briefly unavailable. Voting keeps working; try again later.",
+      "concurrent_streams": "Another of your rooms is already listening. Stop it there first, or upgrade for parallel rooms.",
+      "rate_limited": "Please wait a moment before asking again.",
+      "generic": "AI features are paused for this session."
+    },
+    "locked": {
+      "cgInstructions": "Custom common-ground instructions are included from the Community plan.",
+      "cohosts": "Co-hosts are included from the Pro plan.",
+      "generic": "This is included in a paid plan."
+    },
+    "create": {
+      "source": "Use discussion time from",
+      "sourcePlan": "Your plan ({{left}})",
+      "sourcePass": "Event Pass ({{left}}, until {{date}})"
+    }
   }
 }

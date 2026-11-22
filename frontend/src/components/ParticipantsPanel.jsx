@@ -118,7 +118,7 @@ function ParticipantRow({ p, isYou, canManage, onToggleHost, onSetRecorder, onTo
               disabled={hostSeatLocked && !p.isHost}
               title={
                 hostSeatLocked && !p.isHost
-                  ? t('plans.locked.host_seats', { plan: 'Enterprise' })
+                  ? t('billing.locked.cohosts')
                   : (p.isHost ? t('participants.revokeHostTitle') : t('participants.makeHostTitle'))
               }
               data-testid={`toggle-host-${p.id}`}

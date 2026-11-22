@@ -25,19 +25,32 @@ import { createRoomSocket } from '../utils/room-socket'
 import CommonGroundPopup from './common-ground-popup'
 import { DEFAULT_CG_MODE, DEFAULT_CG_INSTRUCTIONS } from '../constants/common-ground-mode'
 import { getReportCopy } from './final-report/report-copy'
+import UsageMeter from './billing/UsageMeter'
+import HostBillingBanner from './billing/HostBillingBanner'
+import UpgradeDialog from './billing/UpgradeDialog'
+import PreStartWarning from './billing/PreStartWarning'
+import {
+  ACCOUNT_EVENT,
+  LOW_TIME_MINUTES,
+  WARN_FRACTION,
+  readFlag,
+  sessionMinutesLeft,
+  usedFraction,
+  warn80Key,
+  writeFlag,
+} from './billing/billing-ui'
 
 const noop = () => {}
 
 const REALTIME_SAMPLE_RATE = 24000
 const AUDIO_BUFFER_SIZE = 4096
 const AUTO_APPROVE_MS = 5000
-// plan_limit codes that stop AI for the session (shown to the billing owner only).
-const PLAN_BLOCK_CODES = ['allowance_exhausted', 'email_unverified', 'no_owner', 'daily_cap', 'past_due']
-
-// Upgrading never interrupts a live room: plans open in a new tab.
-function openPricing() {
-  window.open('/pricing', '_blank', 'noopener')
-}
+// plan_limit codes that stop AI for the session (billing owner only).
+const PLAN_BLOCK_CODES = [
+  'ai_paused', 'allowance_exhausted', 'email_unverified', 'no_owner', 'daily_cap', 'global_spend_limit', 'past_due',
+]
+// Blocks that more discussion time fixes: the owner gets the upgrade dialog.
+const UPGRADE_CODES = ['ai_paused', 'allowance_exhausted', 'past_due']
 
 function resampleBuffer(buffer, inputRate, outputRate) {
   if (inputRate === outputRate) return buffer
@@ -102,7 +115,16 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   const [captionError, setCaptionError] = useState('')
   const [recording, setRecording] = useState(false)
   const [isHost, setIsHost] = useState(false)
+  // Billing owner only (plan_status with billingOwner: true); null for everyone else.
   const [hostPlan, setHostPlan] = useState(null)
+  const [billingState, setBillingState] = useState(null)
+  const [graceLeft, setGraceLeft] = useState(0)
+  const [upgradeReason, setUpgradeReason] = useState(null)
+  const [preStartOpen, setPreStartOpen] = useState(false)
+  const [warn80Dismissed, setWarn80Dismissed] = useState(false)
+  const [limitNotice, setLimitNotice] = useState(null)
+  // Co-hosts only: the neutral AI paused state (no reason, no plan, no price).
+  const [aiPaused, setAiPaused] = useState(false)
   const [roomError, setRoomError] = useState(null)
   const [isRecorder, setIsRecorder] = useState(false)
   const [view, setView] = useState('record')
@@ -167,6 +189,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   const audioCleanupRef = useRef(null)
   const ensureMicPipelineRef = useRef(async () => {})
   const recordingRef = useRef(false)
+  const preStartAckRef = useRef(false)
   const participantIdRef = useRef(null)
   const isHostRef = useRef(false)
   const isRecorderRef = useRef(false)
@@ -189,6 +212,41 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   }, [votingExpiresAt])
 
   useEffect(() => { requestPermission() }, [])
+
+  // 80 % banner: one dismissal per organiser and allowance period.
+  const warnKey = hostPlan?.billingOwner ? warn80Key(hostPlan) : null
+  useEffect(() => {
+    if (warnKey) setWarn80Dismissed(readFlag(warnKey))
+  }, [warnKey])
+
+  // Grace countdown runs locally and re-syncs on every billing_state message.
+  const graceTicking = billingState?.status === 'grace' && recording
+  useEffect(() => {
+    if (!graceTicking) return undefined
+    const id = setInterval(() => setGraceLeft((left) => Math.max(0, left - 1)), 1000)
+    return () => clearInterval(id)
+  }, [graceTicking, billingState])
+
+  // Back from checkout in this tab: /api/billing/confirm returns the fresh account.
+  useEffect(() => {
+    function onAccount(event) {
+      const account = event.detail
+      if (!account?.authenticated) return
+      setHostPlan((prev) => {
+        if (!prev?.billingOwner || prev.hostId !== account.hostId) return prev
+        const next = { ...prev, ...account, billingOwner: true }
+        if (account.aiAllowed) delete next.accessBlock
+        return next
+      })
+      if (account.aiAllowed) {
+        setBillingState(null)
+        setUpgradeReason(null)
+        setLimitNotice(null)
+      }
+    }
+    window.addEventListener(ACCOUNT_EVENT, onAccount)
+    return () => window.removeEventListener(ACCOUNT_EVENT, onAccount)
+  }, [])
 
   useEffect(() => {
     i18n.changeLanguage(resolveUiLanguage(roomLanguage))
@@ -344,25 +402,53 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           }
           break
         }
-        case 'plan_status':
-          setHostPlan(msg)
+        case 'plan_status': {
+          if (msg.billingOwner !== true) {
+            setHostPlan(null)
+            break
+          }
+          const next = { ...msg }
+          delete next.type
+          if (next.aiPaused && !next.aiAllowed) next.accessBlock = 'ai_paused'
+          setHostPlan(next)
+          if (next.aiAllowed && sessionMinutesLeft(next) > 0) {
+            // A plan change or new period: clear grace/paused without touching the room.
+            setBillingState((prev) => (prev && prev.status !== 'ok' && prev.status !== 'warn_80' ? null : prev))
+            setUpgradeReason((prev) => (prev === 'paused' ? null : prev))
+            setLimitNotice(null)
+          }
           break
+        }
         case 'plan_usage': {
           const fields = { ...msg }
           delete fields.type
-          setHostPlan((prev) => ({
-            ...(prev || {}),
-            ...fields,
-            billingOwner: prev?.billingOwner,
-          }))
+          setHostPlan((prev) => (prev?.billingOwner ? { ...prev, ...fields, billingOwner: true } : prev))
           break
         }
+        case 'billing_state':
+          setBillingState({ status: msg.status, minutesLeft: msg.minutesLeft, graceSecondsLeft: msg.graceSecondsLeft })
+          if (msg.status === 'grace') setGraceLeft(Number(msg.graceSecondsLeft || 0))
+          if (msg.status === 'paused') {
+            setUpgradeReason('paused')
+            setHostPlan((prev) => (prev ? { ...prev, accessBlock: 'ai_paused' } : prev))
+          }
+          break
         case 'plan_limit':
           if (PLAN_BLOCK_CODES.includes(msg.code)) {
             setHostPlan((prev) => (prev ? { ...prev, accessBlock: msg.code } : prev))
             setRecording(false)
             recordingRef.current = false
+            if (UPGRADE_CODES.includes(msg.code)) setUpgradeReason('paused')
+            else setLimitNotice(msg.code)
+          } else if (msg.code === 'feature_locked') {
+            setUpgradeReason('feature')
+          } else {
+            // concurrent_streams, rate_limited: nothing stays blocked.
+            setLimitNotice(msg.code)
           }
+          break
+        case 'ai_status':
+          setAiPaused(Boolean(msg.paused))
           break
         case 'room_full':
           setRoomError('room_full')
@@ -720,7 +806,20 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   async function toggleRecording() {
     if (!isRecorder) return
     const nextRecording = !recording
+    if (nextRecording && hostPlan?.billingOwner) {
+      if (UPGRADE_CODES.includes(hostPlan.accessBlock)) {
+        setUpgradeReason('paused')
+        return
+      }
+      // First microphone start in this room with little time left: warn, never block.
+      if (!preStartAckRef.current && sessionMinutesLeft(hostPlan) < LOW_TIME_MINUTES) {
+        setPreStartOpen(true)
+        return
+      }
+    }
     if (nextRecording) {
+      preStartAckRef.current = true
+      setLimitNotice(null)
       try {
         await ensureMicPipeline()
       } catch (err) {
@@ -1020,17 +1119,35 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
     && publicReportUrl
     && ['published', 'stale'].includes(reportStatus)
   )
-  const planFeatures = hostPlan?.features || null
-  const planBlocked = Boolean(hostPlan?.accessBlock)
-  const commonGroundLocked = Boolean(planFeatures && !planFeatures.commonGround)
-  const recommendationsLocked = Boolean(
-    planFeatures && (
-      !planFeatures.recommendations
-      || ((hostPlan?.recommendationsUsed || 0) >= 1 && !planFeatures.recommendationsRepeat)
-    )
-  )
-  const reportRegenerateLocked = Boolean(planFeatures && !planFeatures.reportRegenerate)
-  const publicResultsLocked = Boolean(planFeatures && !planFeatures.publicResults)
+  // v2: synthesis (common ground, recommendations, report) is on every plan, rate limited
+  // server-side. Only custom common-ground instructions depend on the plan.
+  const isBillingOwner = hostPlan?.billingOwner === true
+  const planFeatures = isBillingOwner ? hostPlan.features || null : null
+  const planBlocked = isBillingOwner && Boolean(hostPlan?.accessBlock)
+  const commonGroundLocked = false
+  const recommendationsLocked = false
+  const reportRegenerateLocked = false
+  const publicResultsLocked = false
+  const cgInstructionsLocked = Boolean(planFeatures && planFeatures.customCgInstructions === false)
+  const maxHosts = isBillingOwner && typeof hostPlan.maxCohosts === 'number' ? hostPlan.maxCohosts + 1 : undefined
+  const billingStatus = billingState?.status || 'ok'
+  const meterMinutes = isBillingOwner ? sessionMinutesLeft(hostPlan) : 0
+  const fraction = isBillingOwner ? usedFraction(hostPlan) : null
+  let bannerKind = null
+  if (isBillingOwner) {
+    if (billingStatus === 'grace' && recording && graceLeft > 0) bannerKind = 'grace'
+    else if (UPGRADE_CODES.includes(hostPlan.accessBlock) || billingStatus === 'paused') bannerKind = upgradeReason ? null : 'paused'
+    else if (
+      !warn80Dismissed
+      && meterMinutes > 0
+      && (billingStatus === 'warn_80' || (fraction != null && fraction >= WARN_FRACTION))
+    ) bannerKind = 'warn80'
+  }
+
+  function dismissWarn80() {
+    writeFlag(warn80Key(hostPlan))
+    setWarn80Dismissed(true)
+  }
 
   function openCommonGroundResults() {
     setView('results')
@@ -1077,29 +1194,11 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
               {connStatus === 'offline' && t('room.status.disconnected')}
             </span>
             {isHost && <span className="host-badge" data-testid="host-badge">{t('room.hostBadge')}</span>}
-            {isHost && hostPlan?.planName && (
-              <button
-                type="button"
-                className="plan-usage"
-                data-testid="plan-usage"
-                onClick={() => hostPlan.billingOwner && openPricing()}
-                disabled={!hostPlan.billingOwner}
-              >
-                {t('plans.usage', {
-                  plan: hostPlan.planName,
-                  minutes: hostPlan.minutesLeft ?? 0,
-                })}
-              </button>
+            {isHost && isBillingOwner && (
+              <UsageMeter plan={hostPlan} onOpen={() => setUpgradeReason('more')} />
             )}
-            {isHost && planBlocked && (
-              <span className="plan-limit-note" data-testid="plan-limit-note">
-                {t(`plans.limits.${hostPlan?.accessBlock}`, { defaultValue: t('plans.limits.generic') })}
-                {hostPlan?.billingOwner && (
-                  <button type="button" className="link-btn" onClick={openPricing} data-testid="plan-upgrade">
-                    {t('plans.changePlan')}
-                  </button>
-                )}
-              </span>
+            {isHost && !isBillingOwner && aiPaused && (
+              <span className="ai-paused-chip" data-testid="ai-paused-chip">{t('billing.aiPaused')}</span>
             )}
           </div>
           <div className="room-actions">
@@ -1213,6 +1312,51 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
         </div>
       </div>
 
+      {isHost && isBillingOwner && (bannerKind || limitNotice) && (
+        <div className="room-billing" data-testid="room-billing">
+          <HostBillingBanner
+            kind={bannerKind}
+            minutesLeft={meterMinutes}
+            graceSecondsLeft={graceLeft}
+            onUpgrade={() => setUpgradeReason(bannerKind === 'grace' || bannerKind === 'paused' ? 'paused' : 'more')}
+            onDismiss={dismissWarn80}
+          />
+          {limitNotice && !bannerKind && (
+            <p className="plan-limit-note" role="status" data-testid="plan-limit-note">
+              {t(`billing.limits.${limitNotice}`, { defaultValue: t('billing.limits.generic') })}
+            </p>
+          )}
+        </div>
+      )}
+
+      {upgradeReason && isBillingOwner && (
+        <UpgradeDialog
+          reason={upgradeReason}
+          currentPlanId={hostPlan.planId}
+          inRoom
+          returnTo="/"
+          onClose={() => setUpgradeReason(null)}
+        />
+      )}
+
+      {preStartOpen && isBillingOwner && (
+        <PreStartWarning
+          modal
+          minutesLeft={meterMinutes}
+          aiAvailable={meterMinutes > 0}
+          onClose={() => setPreStartOpen(false)}
+          onContinue={() => {
+            preStartAckRef.current = true
+            setPreStartOpen(false)
+            toggleRecording()
+          }}
+          onUpgrade={() => {
+            setPreStartOpen(false)
+            setUpgradeReason('low')
+          }}
+        />
+      )}
+
       {showShare && (
         <ShareModal sessionId={sessionId} topic={topic} publicId={publicId} onClose={() => setShowShare(false)} />
       )}
@@ -1310,7 +1454,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           <button
             className={`record-btn ${recording ? 'active' : ''}`}
             onClick={toggleRecording}
-            disabled={!connected || !isRecorder || (planBlocked && !recording)}
+            disabled={!connected || !isRecorder || (planBlocked && !recording && !UPGRADE_CODES.includes(hostPlan?.accessBlock))}
           >
             <span className="record-dot" />
             {isRecorder ? (recording ? t('room.stop') : t('room.record')) : t('room.listening')}
@@ -1380,7 +1524,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           participants={tourActive ? TOUR_PARTICIPANTS : participants}
           currentId={tourActive ? 'you' : participantIdRef.current}
           canManageHosts={isHost}
-          maxHosts={hostPlan?.maxHosts}
+          maxHosts={maxHosts}
           onToggleHost={requestToggleHost}
           onSetRecorder={requestSetRecorder}
           onToggleStatementPermission={handleToggleStatementPermission}
@@ -1409,7 +1553,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           onSetVotingOpen={requestSetVotingOpen}
           onSetVotingLifetime={handleSetVotingLifetime}
           commonGroundLocked={commonGroundLocked}
-          maxVotingLifetimeHours={hostPlan?.maxVotingLifetimeHours}
+          cgInstructionsLocked={cgInstructionsLocked}
         />
       )}
 

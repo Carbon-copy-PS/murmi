@@ -955,6 +955,136 @@
     "yourPlan": "Dein Plan",
     "minutesLeft": "KI-gestützte Diskussionszeit übrig",
     "seePlans": "Pläne ansehen",
-    "logout": "Abmelden"
+    "logout": "Abmelden",
+    "documentTitle": "Dashboard – Murmi",
+    "signInTitle": "Melde dich für dein Dashboard an",
+    "signInLead": "Sieh deinen Plan, deine Diskussionszeit und frühere Sitzungen.",
+    "kicker": "Organisator:in",
+    "title": "Dashboard",
+    "pastDue": {
+      "title": "Deine letzte Zahlung ist fehlgeschlagen",
+      "text_one": "Aktualisiere deine Zahlungsmethode innerhalb von {{count}} Tag, um deinen Plan zu behalten.",
+      "text_other": "Aktualisiere deine Zahlungsmethode innerhalb von {{count}} Tagen, um deinen Plan zu behalten.",
+      "cta": "Zahlungsmethode aktualisieren"
+    },
+    "usedTrial": "{{used}} von {{allowance}} Gratis-Minuten verbraucht",
+    "usedPeriod": "{{used}} von {{allowance}} min in diesem Zeitraum verbraucht",
+    "renewsOn": "Verlängert sich am {{date}}. Ungenutzte Zeit verfällt.",
+    "endsOn": "Endet am {{date}}. Danach gilt der Free-Plan.",
+    "freeOnce": "Das Gratis-Kontingent gibt es einmal pro Organisator:in.",
+    "pendingChange": "Wechselt am {{date}} zu {{plan}}.",
+    "retention_one": "Sitzungen werden {{count}} Tag aufbewahrt.",
+    "retention_other": "Sitzungen werden {{count}} Tage aufbewahrt.",
+    "manageBilling": "Abrechnung verwalten",
+    "passes": {
+      "title": "Event Passes",
+      "row": "{{left}} · gültig bis {{date}}",
+      "hint": "Wähle den Pass, wenn du eine Sitzung erstellst."
+    },
+    "nonprofit": {
+      "title": "Programm für Nonprofits und Forschung",
+      "approved": "Dein Rabatt von 50 % ist aktiv.",
+      "approvedUntil": "Dein Rabatt von 50 % ist bis {{date}} aktiv.",
+      "pending": "Dein Antrag wird geprüft.",
+      "rejected": "Dein letzter Antrag wurde nicht genehmigt."
+    },
+    "history": {
+      "title": "Sitzungen",
+      "showArchived": "Archivierte anzeigen ({{count}})",
+      "empty": "Noch keine Sitzungen.",
+      "untitled": "Sitzung ohne Titel",
+      "minutes_one": "{{count}} min Diskussionszeit",
+      "minutes_other": "{{count}} min Diskussionszeit",
+      "participants_one": "{{count}} Teilnehmende:r",
+      "participants_other": "{{count}} Teilnehmende",
+      "archived": "Archiviert",
+      "expired": "Abgelaufen",
+      "open": "Öffnen",
+      "archive": "Archivieren",
+      "unarchive": "Wiederherstellen",
+      "archiveLocked": "Archivieren ist im Organisation-Plan enthalten.",
+      "hostName": "Host"
+    },
+    "organisation": {
+      "title": "Organisation",
+      "dpa": "Auftragsverarbeitungsvertrag (AVV)",
+      "support": "Priorisierter Support"
+    },
+    "account": {
+      "title": "Konto",
+      "deleteHint": "Beim Löschen deines Kontos wird ein Abo gekündigt und du wirst abgemeldet. Das kann nicht rückgängig gemacht werden.",
+      "delete": "Konto löschen",
+      "confirmTitle": "Konto löschen?",
+      "confirmText": "Dein Abo wird gekündigt und deine Anmeldung entfernt. Das kann nicht rückgängig gemacht werden."
+    }
+  },
+  "billing": {
+    "time": {
+      "hoursMinutesLeft": "noch {{h}} h {{m}} min",
+      "hoursLeft": "noch {{h}} h",
+      "minutesLeft": "noch {{m}} min"
+    },
+    "meter": {
+      "pass": "Event Pass · {{time}}",
+      "pastDue_one": "Zahlungsproblem – noch {{count}} Tag",
+      "pastDue_other": "Zahlungsproblem – noch {{count}} Tage"
+    },
+    "aiPaused": "KI pausiert",
+    "banner": {
+      "warn80": "Du hast 80 % deiner KI-gestützten Diskussionszeit verbraucht ({{left}}).",
+      "dismiss": "Ausblenden",
+      "grace": "Deine Diskussionszeit ist aufgebraucht. Murmi hört noch bis zu 20 Minuten weiter zu, damit ihr zum Abschluss kommt.",
+      "graceLeft": "noch {{time}} zusätzliches Zuhören",
+      "paused": "Die KI ist pausiert. Abstimmen und bestehende Karten funktionieren weiter."
+    },
+    "upgrade": {
+      "cta": "Upgraden",
+      "title": "Mehr Diskussionszeit",
+      "titleLow": "Diskussionszeit hinzufügen",
+      "titlePaused": "Deine Diskussionszeit ist aufgebraucht",
+      "titleFeature": "Diese Funktion gehört zu einem bezahlten Plan",
+      "leadPaused": "Die KI ist pausiert. Abstimmen und bestehende Karten funktionieren weiter. Wähle einen Plan und kehre direkt in diesen Raum zurück.",
+      "leadFeature": "Wähle einen Plan, um sie freizuschalten. Danach kommst du direkt zurück.",
+      "perMonth": "{{time}} pro Monat",
+      "passMeta": "{{time}}, {{days}} Tage gültig",
+      "passNextSession": "Für deine nächste Sitzung: Ein Pass gilt für die Räume, die du damit startest.",
+      "choose": "Wählen",
+      "manage": "Verwalten",
+      "compare": "Alle Pläne vergleichen",
+      "keepVoting": "Ohne KI weiter abstimmen",
+      "notNow": "Nicht jetzt"
+    },
+    "prestart": {
+      "title": "Wenig Diskussionszeit übrig",
+      "titleNone": "Keine Diskussionszeit übrig",
+      "low": "Du hast noch {{left}} KI-gestützte Diskussionszeit. Ist sie aufgebraucht, hört Murmi nicht mehr zu; Abstimmen funktioniert weiter.",
+      "none": "Murmi hört in dieser Sitzung nicht zu und erstellt keine neuen Karten. Abstimmen und bestehende Karten funktionieren weiter.",
+      "continue": "Trotzdem fortfahren"
+    },
+    "checkout": {
+      "successRoom": "Diskussionszeit hinzugefügt – du kannst das Mikrofon wieder starten.",
+      "success": "Danke – dein Kauf ist aktiv.",
+      "pending": "Deine Zahlung wird bestätigt. Dein Plan wird gleich aktualisiert.",
+      "cancelled": "Bezahlvorgang abgebrochen. Es wurde nichts belastet."
+    },
+    "limits": {
+      "daily_cap": "Das tägliche Zuhör-Limit für dieses Konto ist erreicht. Abstimmen funktioniert weiter.",
+      "email_unverified": "Bestätige deine E-Mail-Adresse, um KI-Funktionen zu nutzen.",
+      "no_owner": "KI-Funktionen sind in dieser Sitzung nicht verfügbar.",
+      "global_spend_limit": "Das Zuhören der KI ist kurz nicht verfügbar. Abstimmen funktioniert weiter; versuche es später erneut.",
+      "concurrent_streams": "Einer deiner anderen Räume hört bereits zu. Stoppe ihn dort zuerst oder upgrade für parallele Räume.",
+      "rate_limited": "Bitte warte einen Moment, bevor du erneut anfragst.",
+      "generic": "KI-Funktionen sind für diese Sitzung pausiert."
+    },
+    "locked": {
+      "cgInstructions": "Eigene Anweisungen für Gemeinsamkeiten gibt es ab dem Community-Plan.",
+      "cohosts": "Co-Hosts gibt es ab dem Pro-Plan.",
+      "generic": "Das ist in einem bezahlten Plan enthalten."
+    },
+    "create": {
+      "source": "Diskussionszeit verwenden aus",
+      "sourcePlan": "Deinem Plan ({{left}})",
+      "sourcePass": "Event Pass ({{left}}, bis {{date}})"
+    }
   }
 }

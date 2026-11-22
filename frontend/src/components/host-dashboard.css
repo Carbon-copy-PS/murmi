@@ -1,0 +1,162 @@
+/* ===== organiser dashboard (/dashboard) ===== */
+.dash .dash-main {
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dash-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+.dash-title { font-size: clamp(1.7rem, 4vw, 2.3rem); margin: 0; }
+
+.dash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--pp-line);
+  background: var(--ds-surface);
+  line-height: 1.5;
+}
+
+.dash-card p { margin: 0; }
+.dash-card a { color: var(--ds-accent); }
+
+.dash-alert {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  border-color: color-mix(in srgb, #dc2626 55%, transparent);
+  background: color-mix(in srgb, #dc2626 8%, var(--ds-surface));
+}
+
+.dash-alert > div { flex: 1 1 260px; min-width: 0; }
+
+.dash-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dash-h {
+  margin: 0;
+  font-family: var(--pp-display);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.dash-plan-name {
+  margin: 2px 0 0;
+  font-family: var(--pp-display);
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.dash-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.dash-meter {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ds-surface-2);
+  overflow: hidden;
+}
+
+.dash-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ds-accent);
+}
+
+.dash-meter-text { font-variant-numeric: tabular-nums; }
+.dash-fine { font-size: 0.82rem; color: var(--ds-text-muted); }
+.dash-muted { color: var(--ds-text-muted); font-size: 0.88rem; }
+
+.dash-facts {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.92rem;
+}
+
+.dash-facts:empty { display: none; }
+
+.dash-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dash-list-row,
+.dash-session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--pp-line);
+  min-width: 0;
+}
+
+.dash-list > li:first-child { border-top: 0; }
+
+.dash-session-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.dash-session-topic {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dash-session-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+.dash-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: var(--ds-text-muted);
+}
+
+.dash-auth { max-width: 460px; width: 100%; margin: 0 auto; }
+
+/* AuthForm is styled for the dark landing gate; give it a matching panel here. */
+.dash-auth-form {
+  border-radius: 14px;
+  padding: 16px;
+  color-scheme: dark;
+  --ds-bg: #070914;
+  --ds-surface: rgba(255, 255, 255, 0.04);
+  --ds-surface-2: rgba(255, 255, 255, 0.06);
+  --ds-border: rgba(189, 189, 255, 0.32);
+  --ds-text: #f6f6ff;
+  --ds-text-muted: rgba(246, 246, 255, 0.68);
+  --ds-placeholder: rgba(246, 246, 255, 0.38);
+  --ds-accent: #2a28f0;
+  --ds-on-accent: #ffffff;
+  color: var(--ds-text);
+  background: linear-gradient(165deg, #171c36 0%, #070914 72%);
+}
+
+.dash-auth-form a { color: #bdbdff; }
+
+@media (max-width: 480px) {
+  .dash-card { padding: 14px; }
+  .dash-session-actions { width: 100%; }
+  .dash-session-actions .billing-btn { flex: 1 1 0; }
+}

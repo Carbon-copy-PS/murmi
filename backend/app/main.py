@@ -34,7 +34,7 @@ from .reporting import (
 from .accounts import accounts
 from .entitlements import billing_enabled, retention_expiry, session_entitlements, set_account_state_provider
 from .metering import DebitResult, SynthesisRateLimiter, ledger, synthesis_limiter
-from .plans import PUBLIC_PLAN_ORDER, get_plan, pcm16_seconds, plan_public
+from .plans import PUBLIC_PLAN_ORDER, event_pass_public, get_plan, pcm16_seconds, plan_public
 from .routes_billing import cookie_host_id, router as billing_router
 from . import billing
 
@@ -107,6 +107,12 @@ def _plan_payload(session, kind: str) -> dict:
     payload["type"] = kind
     payload["billingOwner"] = True
     payload["recommendationsUsed"] = int(session.recommendations_used or 0)
+    payload["aiPaused"] = bool(session.ai_paused)
+    source = session.entitlement_source or "plan"
+    payload["sessionSource"] = "pass" if source.startswith("pass:") else "plan"
+    if payload["sessionSource"] == "pass":
+        ent = session_entitlements(session, datetime.now(timezone.utc))
+        payload["sessionPassMinutesLeft"] = ent.pass_seconds_left // 60
     return payload
 
 
@@ -603,7 +609,10 @@ class CreateSessionRequest(BaseModel):
 
 @app.get("/api/plans")
 async def list_plans():
-    return {"plans": [plan_public(get_plan(plan_id)) for plan_id in PUBLIC_PLAN_ORDER]}
+    return {
+        "plans": [plan_public(get_plan(plan_id)) for plan_id in PUBLIC_PLAN_ORDER],
+        "eventPass": event_pass_public(),
+    }
 
 
 @app.post("/api/sessions")
@@ -1442,6 +1451,12 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             if is_billing_owner and client_id:
                 session.owner_client_ids.add(client_id)
         await send_plan_status(websocket, session, billing_owner=is_billing_owner)
+        if not is_billing_owner and session.ai_paused:
+            # A co-host who joins a paused room gets the neutral status, never the reason.
+            try:
+                await websocket.send_json({"type": "ai_status", "paused": True})
+            except Exception:
+                pass
 
     try:
         while True:

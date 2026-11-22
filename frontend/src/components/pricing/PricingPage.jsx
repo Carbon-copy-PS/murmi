@@ -15,7 +15,7 @@ import {
 import ComparisonTable from './ComparisonTable'
 import PricingFaq from './PricingFaq'
 import SiteHeader from './SiteHeader'
-import { EVENT_PASS, SHOW_PROVISIONAL_NOTE, formatChf, formatDuration } from './pricing-format'
+import { EVENT_PASS_ID, SHOW_PROVISIONAL_NOTE, formatChf, formatDuration } from './pricing-format'
 import './pricing.css'
 
 const CHECKOUT_RETURN = '/dashboard'
@@ -113,6 +113,7 @@ function PlanCard({ plan, account, busy, onChoose, onManage, language, interval 
 export default function PricingPage() {
   const { t, i18n } = useTranslation()
   const [plans, setPlans] = useState(null)
+  const [eventPass, setEventPass] = useState(null)
   const [config, setConfig] = useState({})
   const [account, setAccount] = useState(null)
   const [interval, setIntervalChoice] = useState('month')
@@ -128,6 +129,7 @@ export default function PricingPage() {
     Promise.all([fetchPlans(), fetchBillingConfig(), fetchMe()]).then(([plansRes, configRes, me]) => {
       if (cancelled) return
       setPlans(plansRes.ok ? plansRes.data?.plans || [] : [])
+      setEventPass(plansRes.ok ? plansRes.data?.eventPass || null : null)
       setConfig(configRes.ok ? configRes.data || {} : {})
       setAccount(me)
       if (!plansRes.ok) setError(t('pricing.errors.load'))
@@ -201,7 +203,7 @@ export default function PricingPage() {
 
   const language = i18n.language || 'en'
   const dialogPlanName = dialogPlan
-    ? t(dialogPlan === EVENT_PASS.id ? 'pricing.eventPass.name' : `pricing.plans.${dialogPlan}.name`)
+    ? t(dialogPlan === EVENT_PASS_ID ? 'pricing.eventPass.name' : `pricing.plans.${dialogPlan}.name`)
     : ''
   const needsVerify = account?.authenticated && !account.emailVerified
 
@@ -252,30 +254,32 @@ export default function PricingPage() {
           <a href="/nonprofit">{t('pricing.nonprofit')}</a>
         </p>
 
-        <section className="pp-strip" data-testid="pricing-event-pass">
-          <div className="pp-strip-main">
-            <div className="pp-strip-title">
-              <h3 className="pp-name">{t('pricing.eventPass.name')}</h3>
-              <span className="pp-strip-price">
-                {formatChf(EVENT_PASS.priceChf, language)} <span>{t('pricing.oneTime')}</span>
-              </span>
+        {eventPass && (
+          <section className="pp-strip" data-testid="pricing-event-pass">
+            <div className="pp-strip-main">
+              <div className="pp-strip-title">
+                <h3 className="pp-name">{t('pricing.eventPass.name')}</h3>
+                <span className="pp-strip-price">
+                  {formatChf(eventPass.priceChf, language)} <span>{t('pricing.oneTime')}</span>
+                </span>
+              </div>
+              <p className="pp-strip-text">
+                <strong>{formatDuration(eventPass.minutes, t)}</strong>{' '}
+                {t('pricing.eventPass.allowance', { days: eventPass.validityDays })}{' '}
+                {t('pricing.eventPass.who')}
+              </p>
             </div>
-            <p className="pp-strip-text">
-              <strong>{formatDuration(EVENT_PASS.allowanceMinutes, t)}</strong>{' '}
-              {t('pricing.eventPass.allowance', { days: EVENT_PASS.validDays })}{' '}
-              {t('pricing.eventPass.who')}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="pp-cta"
-            onClick={() => choose(EVENT_PASS.id)}
-            disabled={Boolean(busy)}
-            data-testid="pricing-cta-event_pass"
-          >
-            {busy === EVENT_PASS.id ? t('pricing.cta.working') : t('pricing.eventPass.cta')}
-          </button>
-        </section>
+            <button
+              type="button"
+              className="pp-cta"
+              onClick={() => choose(EVENT_PASS_ID)}
+              disabled={Boolean(busy)}
+              data-testid="pricing-cta-event_pass"
+            >
+              {busy === EVENT_PASS_ID ? t('pricing.cta.working') : t('pricing.eventPass.cta')}
+            </button>
+          </section>
+        )}
 
         <section className="pp-partner" data-testid="pricing-partner">
           <div className="pp-partner-copy">

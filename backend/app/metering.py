@@ -84,6 +84,15 @@ class _Stream:
 
 
 @dataclass
+class _Split:
+    taken: tuple
+    overflow: int
+    balance_after: int
+    grace_after: int
+    warn: bool
+
+
+@dataclass
 class _AudioEvent:
     host_id: str
     session_id: str
@@ -278,38 +287,14 @@ class Ledger:
         stream.carry = max(0.0, stream.carry - whole)
 
         ent = entitlements_for(state, now, session_source=stream.source)
-        pass_left, sub_left, trial_left = self._balance(state, ent, stream.pass_id, now)
-        grace_left = ent.grace_seconds_left
-        take_pass = min(whole, pass_left)
-        take_sub = min(whole - take_pass, sub_left)
-        take_trial = min(whole - take_pass - take_sub, trial_left)
-        rest = whole - take_pass - take_sub - take_trial
-        take_grace = min(rest, grace_left)
-        overflow = rest - take_grace
-        warn = self._crossed_warn(state, ent, stream.pass_id, take_pass, take_sub, take_trial)
-
-        if take_pass or take_sub or take_trial or take_grace:
-            self.accounts.apply_debit(
-                stream.host_id,
-                subscription=take_sub,
-                trial=take_trial,
-                grace=take_grace,
-                pass_id=stream.pass_id,
-                pass_seconds=take_pass,
-            )
-            self._dirty.add(stream.host_id)
-            for source, seconds in (
-                ("pass", take_pass), ("subscription", take_sub),
-                ("trial", take_trial), ("grace", take_grace),
-            ):
-                if seconds:
-                    self._note_event(stream, source, seconds, seconds / stream.multiplier)
-
-        balance_after = pass_left + sub_left + trial_left - take_pass - take_sub - take_trial
-        grace_after = grace_left - take_grace
-        if balance_after > 0:
-            status: DebitStatus = "warn_80" if warn else "ok"
-        elif overflow > 0 or grace_after <= 0:
+        split = self._split_debit(stream.host_id, state, ent, stream.pass_id, whole, now)
+        for source, seconds in split.taken:
+            if seconds:
+                self._note_event(stream, source, seconds, seconds / stream.multiplier)
+        overflow = split.overflow
+        if split.balance_after > 0:
+            status: DebitStatus = "warn_80" if split.warn else "ok"
+        elif overflow > 0 or split.grace_after <= 0:
             stream.paused = True
             status = "paused"
         elif not stream.in_grace:
@@ -317,10 +302,69 @@ class Ledger:
             status = "grace_started"
         else:
             status = "grace"
+        balance_after, grace_after = split.balance_after, split.grace_after
 
         # A frame that pauses the stream is not forwarded, so it costs nothing upstream.
         self._count_usage(stream.host_id, whole - overflow, 0.0 if status == "paused" else raw, now)
         return DebitResult(status, max(0, balance_after), max(0, grace_after))
+
+    def _split_debit(
+        self, host_id: str, state: AccountState, ent, pass_id: Optional[str], whole: int, now: datetime
+    ):
+        """Split `whole` billed seconds over pass, subscription, trial and grace (in that
+        order), apply them to the account counters and report what is left."""
+        pass_left, sub_left, trial_left = self._balance(state, ent, pass_id, now)
+        grace_left = ent.grace_seconds_left
+        take_pass = min(whole, pass_left)
+        take_sub = min(whole - take_pass, sub_left)
+        take_trial = min(whole - take_pass - take_sub, trial_left)
+        rest = whole - take_pass - take_sub - take_trial
+        take_grace = min(rest, grace_left)
+        warn = self._crossed_warn(state, ent, pass_id, take_pass, take_sub, take_trial)
+        if take_pass or take_sub or take_trial or take_grace:
+            self.accounts.apply_debit(
+                host_id,
+                subscription=take_sub,
+                trial=take_trial,
+                grace=take_grace,
+                pass_id=pass_id,
+                pass_seconds=take_pass,
+            )
+            self._dirty.add(host_id)
+        return _Split(
+            taken=(("pass", take_pass), ("subscription", take_sub),
+                   ("trial", take_trial), ("grace", take_grace)),
+            overflow=rest - take_grace,
+            balance_after=pass_left + sub_left + trial_left - take_pass - take_sub - take_trial,
+            grace_after=grace_left - take_grace,
+            warn=warn,
+        )
+
+    def debit_billed(self, stream_id: str, billed_seconds: int, now: Optional[datetime] = None) -> DebitResult:
+        """Debit `billed_seconds` of discussion time on a live stream (manual QA: the
+        stream's quality multiplier is undone so exactly this much is billed)."""
+        stream = self._streams.get(stream_id)
+        multiplier = stream.multiplier if stream is not None else 1.0
+        return self.debit(stream_id, max(0, int(billed_seconds)) / multiplier, now)
+
+    def debit_account(self, host_id: str, billed_seconds: int, now: Optional[datetime] = None) -> DebitResult:
+        """Manual QA only: debit the account's plan counters with no live stream. Uses the
+        same split as a stream debit; the in-memory day counters are left alone."""
+        if not billing_enabled():
+            return DebitResult("ok", 0, 0)
+        now = self._now(now)
+        state = self.accounts.state(host_id, now)
+        if state is None:
+            return DebitResult("blocked", 0, 0)
+        ent = entitlements_for(state, now)
+        split = self._split_debit(host_id, state, ent, None, max(0, int(billed_seconds)), now)
+        if split.balance_after > 0:
+            status: DebitStatus = "warn_80" if split.warn else "ok"
+        elif split.overflow > 0 or split.grace_after <= 0:
+            status = "paused"
+        else:
+            status = "grace"
+        return DebitResult(status, max(0, split.balance_after), max(0, split.grace_after))
 
     def _note_event(self, stream: _Stream, source: str, billed: int, raw: float) -> None:
         key = (stream.stream_id, source)

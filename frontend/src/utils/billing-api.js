@@ -19,6 +19,7 @@ async function request(method, url, body) {
 
 const get = (url) => request('GET', url)
 const post = (url, body = {}) => request('POST', url, body)
+const del = (url) => request('DELETE', url)
 
 export async function fetchMe() {
   const res = await get('/api/auth/me')
@@ -42,6 +43,13 @@ export const resetPassword = (token, password) => post('/api/auth/reset', { toke
 
 export const startCheckout = (plan, returnTo) => post('/api/billing/checkout', { plan, returnTo })
 export const openPortal = (returnTo) => post('/api/billing/portal', { returnTo })
+export const confirmCheckout = (cs) => post('/api/billing/confirm', { cs })
+
+export const fetchAccountSessions = () => get('/api/account/sessions')
+export const archiveSession = (id, archived = true) =>
+  post(`/api/account/sessions/${encodeURIComponent(id)}/archive`, { archived })
+export const deleteAccount = () => del('/api/account')
+export const fetchNonprofitApplication = () => get('/api/nonprofit/application')
 
 /** Send the browser to Stripe Checkout, or to the portal when a subscription already exists. */
 export async function goToCheckout(plan, returnTo = '/dashboard') {

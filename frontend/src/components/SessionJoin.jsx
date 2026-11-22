@@ -2,8 +2,11 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { APP_NAME } from '../constants/app'
 import { LANGUAGE_SHOWCASE } from '../constants/languages'
-import { getSavedName, saveName } from '../identity'
+import { clearSession, getSavedName, saveName, saveSession } from '../identity'
 import { fetchMe } from '../utils/billing-api'
+import PreStartWarning from './billing/PreStartWarning'
+import UpgradeDialog from './billing/UpgradeDialog'
+import { LOW_TIME_MINUTES, formatDate, formatTimeLeft } from './billing/billing-ui'
 import AuthForm, { CheckEmail } from './account/AuthForm'
 import LanguageSelect from './language-select'
 import ProductScreensCarousel from './product-screens-carousel'
@@ -135,6 +138,12 @@ export default function SessionJoin({ onJoin }) {
   const [language, setLanguage] = useState('en')
   const [topic, setTopic] = useState('')
   const [voteType, setVoteType] = useState('likert')
+  // Billing on: which allowance funds the new session ('plan' or an Event Pass id).
+  const [source, setSource] = useState('plan')
+  const [lowTimeAck, setLowTimeAck] = useState(false)
+  // A session created with little or no time: { payload, minutes, aiAvailable }.
+  const [createdWarning, setCreatedWarning] = useState(null)
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -222,9 +231,28 @@ export default function SessionJoin({ onJoin }) {
   async function openHost() {
     setErrors({})
     setAccount(null)
+    setLowTimeAck(false)
+    setCreatedWarning(null)
     setMode('host')
     setAccount(await fetchMe())
   }
+
+  const billingOn = account?.billingMode === 'on' && account?.authenticated
+  const passes = billingOn ? account.passes || [] : []
+  useEffect(() => {
+    // Default to an Event Pass when the plan has little time left.
+    const list = account?.passes || []
+    if (!list.length) {
+      setSource('plan')
+      return
+    }
+    const best = [...list].sort((a, b) => b.minutesLeft - a.minutesLeft)[0]
+    setSource(Number(account.minutesLeft || 0) < LOW_TIME_MINUTES ? best.id : 'plan')
+  }, [account])
+  const chosenPass = passes.find((p) => p.id === source) || null
+  const sourceMinutes = chosenPass ? chosenPass.minutesLeft : Number(account?.minutesLeft || 0)
+  const showLowTime = billingOn && account.emailVerified && !lowTimeAck && !createdWarning
+    && sourceMinutes < LOW_TIME_MINUTES
 
   function hostView() {
     if (!account) return 'loading'
@@ -234,16 +262,18 @@ export default function SessionJoin({ onJoin }) {
     return 'create'
   }
 
-  async function handleCreate() {
+  async function handleCreate(acknowledged = false) {
     const nameError = validateName()
     if (nameError) return setErrors({ name: nameError })
     setErrors({})
     setLoading(true)
     try {
+      const body = { topic: topic.trim() || null, voteType, language }
+      if (chosenPass) body.usePassId = chosenPass.id
       const res = await fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: topic.trim() || null, voteType, language }),
+        body: JSON.stringify(body),
       })
       const data = await res.json().catch(() => ({}))
       if (res.status === 401) {
@@ -255,7 +285,13 @@ export default function SessionJoin({ onJoin }) {
         return
       }
       if (!res.ok) throw new Error()
-      onJoin(joinPayload(data.sessionId, true))
+      const payload = joinPayload(data.sessionId, true)
+      if (!lowTimeAck && !acknowledged && (data.shortTimeWarning || data.aiAvailable === false)) {
+        // The organiser had not seen a warning yet: show it before entering the room.
+        setCreatedWarning({ payload, minutes: data.remainingMinutes ?? 0, aiAvailable: data.aiAvailable !== false })
+        return
+      }
+      onJoin(payload)
     } catch {
       setErrors({ form: 'Could not create session. Try again.' })
     } finally {
@@ -547,7 +583,7 @@ export default function SessionJoin({ onJoin }) {
                 noValidate
                 onSubmit={(e) => {
                   e.preventDefault()
-                  handleCreate()
+                  handleCreate(showLowTime)
                 }}
               >
                 <div className="auth-form-fields">
@@ -607,6 +643,48 @@ export default function SessionJoin({ onJoin }) {
                   <span className="field-hint">Locked once recording starts.</span>
                 </div>
 
+                {passes.length > 0 && (
+                  <fieldset className="field create-source" data-testid="create-source">
+                    <legend className="field-label">{t('billing.create.source')}</legend>
+                    <label>
+                      <input type="radio" name="source" checked={source === 'plan'} onChange={() => setSource('plan')} />
+                      {t('billing.create.sourcePlan', { left: formatTimeLeft(account.minutesLeft, t) })}
+                    </label>
+                    {passes.map((p) => (
+                      <label key={p.id}>
+                        <input type="radio" name="source" checked={source === p.id} onChange={() => setSource(p.id)} />
+                        {t('billing.create.sourcePass', {
+                          left: formatTimeLeft(p.minutesLeft, t),
+                          date: formatDate(p.expiresAt, 'en'),
+                        })}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+                {showLowTime && (
+                  <PreStartWarning
+                    minutesLeft={sourceMinutes}
+                    aiAvailable={sourceMinutes > 0}
+                    busy={loading}
+                    onContinue={() => {
+                      setLowTimeAck(true)
+                      handleCreate(true)
+                    }}
+                    onUpgrade={() => setUpgradeOpen(true)}
+                  />
+                )}
+                {createdWarning && (
+                  <PreStartWarning
+                    minutesLeft={createdWarning.minutes}
+                    aiAvailable={createdWarning.aiAvailable}
+                    onContinue={() => onJoin(createdWarning.payload)}
+                    onUpgrade={() => {
+                      // Checkout returns to "/" and the saved session reopens this room.
+                      saveSession(createdWarning.payload)
+                      setUpgradeOpen(true)
+                    }}
+                  />
+                )}
                 {account?.authenticated && (
                   <p className="authf-hint" data-testid="host-signed-in">
                     {t('host.signedInAs', { email: account.email })}{' '}
@@ -616,7 +694,7 @@ export default function SessionJoin({ onJoin }) {
                 {errors.form && <p className="auth-form-error" data-testid="form-error">{errors.form}</p>}
                 </div>
                 <div className="auth-form-footer">
-                  <button type="submit" className="btn primary auth-submit" disabled={loading} data-testid="create-submit">
+                  <button type="submit" className="btn primary auth-submit" disabled={loading || Boolean(createdWarning)} data-testid="create-submit">
                     {loading ? 'Creating…' : 'Create session'}
                   </button>
                 </div>
@@ -680,6 +758,18 @@ export default function SessionJoin({ onJoin }) {
             </div>
           </div>
         </div>
+      )}
+      {upgradeOpen && billingOn && (
+        <UpgradeDialog
+          reason="low"
+          currentPlanId={account.planId}
+          returnTo="/"
+          onClose={() => {
+            setUpgradeOpen(false)
+            // Not upgrading after all: the new room is opened with "Continue anyway" instead.
+            if (createdWarning) clearSession()
+          }}
+        />
       )}
     </div>
   )

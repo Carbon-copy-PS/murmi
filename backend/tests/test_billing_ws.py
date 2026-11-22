@@ -179,6 +179,26 @@ class BillingWebsocketTests(unittest.TestCase):
             self.assertNotIn("CHF", raw)
             self.assertNotIn("minutes", raw.lower())
 
+    def test_plan_status_carries_session_view_and_pause_on_rejoin(self):
+        host_id, session_id = self._owned_session(seconds_left=2, plan_id="pro")
+        owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
+        self._record_until_paused(owner)
+        owner2, _ = self._join(self.client, session_id, "Owner", "owner-client-2", True)
+        status = next(m for m in _drain(owner2) if m.get("type") == "plan_status")
+        self.assertTrue(status["billingOwner"])
+        self.assertTrue(status["aiPaused"])
+        self.assertEqual(status["sessionSource"], "plan")
+        self.assertEqual(status["allowanceMinutes"], 720)
+        self.assertNotIn("sessionPassMinutesLeft", status)
+        # a co-host who joins later learns only that AI is paused
+        cohost_client = TestClient(app)
+        sessions.get(session_id).host_client_ids.add("late-co")
+        cohost, _ = self._join(cohost_client, session_id, "Late", "late-co", True)
+        messages = _drain(cohost)
+        self.assertIn({"type": "ai_status", "paused": True}, messages)
+        for message in messages:
+            self.assertNotIn(message.get("type"), BILLING_TYPES)
+
     def test_voting_continues_after_pause(self):
         _host_id, session_id = self._owned_session(seconds_left=2)
         statement = sessions.add_custom_statement(session_id, "Build more housing")
@@ -533,6 +553,20 @@ class SessionOwnershipTests(unittest.TestCase):
         self._add_pass(owner_id, "spent", seconds_used=180 * 60)
         spent = self.client.post("/api/sessions", json={"topic": "T", "usePassId": "spent"})
         self.assertEqual(spent.status_code, 400)
+
+    def test_pass_session_plan_status_shows_pass_minutes(self):
+        owner_id = self._signup(self.client, "owner@example.com")
+        self._add_pass(owner_id, "pass1", seconds_used=60 * 60)
+        created = self.client.post("/api/sessions", json={"topic": "T", "usePassId": "pass1"})
+        session_id = created.json()["sessionId"]
+        owner = self.client.websocket_connect(f"/ws/{session_id}")
+        owner.__enter__()
+        self.addCleanup(lambda: owner.__exit__(None, None, None))
+        owner.send_json({"type": "join", "name": "Owner", "wantsHost": True, "clientId": "owner-client"})
+        status = _recv_until(owner, _type("plan_status"))[-1]
+        self.assertEqual(status["sessionSource"], "pass")
+        self.assertEqual(status["sessionPassMinutesLeft"], 120)
+        self.assertFalse(status["aiPaused"])
 
     def test_enhanced_coerced_on_community(self):
         self._signup(self.client, "owner@example.com", plan_id="community")

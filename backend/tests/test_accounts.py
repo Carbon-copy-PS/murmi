@@ -27,7 +27,7 @@ PASSWORD = "password123"
 ME_KEYS = {
     "authenticated", "hostId", "email", "emailVerified", "billingMode", "planId", "planName",
     "subscriptionStatus", "cancelAtPeriodEnd", "pendingPlanId", "periodEnd", "pastDue",
-    "pastDueDaysLeft", "minutesLeft", "trialMinutesLeft", "passMinutesLeft",
+    "pastDueDaysLeft", "minutesLeft", "allowanceMinutes", "minutesUsed", "trialMinutesLeft", "passMinutesLeft",
     "graceMinutesLeft", "aiAllowed", "blockReason", "features", "retentionDays",
     "maxConcurrentStreams", "maxCohosts", "nonprofitStatus", "passes",
 }

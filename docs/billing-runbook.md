@@ -73,3 +73,21 @@ All calls need `Authorization: Bearer $ADMIN_TOKEN`; a wrong value is 401, an em
 - `POST /api/admin/invoice-subscription` `{hostId, plan, daysUntilDue}`
 - `POST /api/admin/invoice/{id}/mark-paid`
 - `POST /api/admin/partner` `{hostId, minutesPerMonth, byok}`
+- `POST /api/admin/debit` `{hostId, seconds}` (manual QA only, see below)
+
+## Manual QA: using up discussion time (`/api/admin/debit`)
+
+To test the usage meter, the 80 % banner, grace and the paused state without recording hours of audio, debit an organiser's discussion time directly. This is for local or sandbox QA only; never call it on production accounts.
+
+```
+curl -s -X POST localhost:8000/api/admin/debit \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"hostId": "<host id>", "seconds": 600}'
+```
+
+- `seconds` is 1 to 1,000,000 of billed discussion time. The reply has `mode`, `status` (`ok`, `warn_80`, `grace_started`, `grace`, `paused`), `minutesLeft` and `graceSecondsLeft`.
+- **With a live stream** (the organiser's most recent session that is recording): the seconds go through the metering ledger as if that much audio had arrived (Enhanced analysis is not doubled here). The owner's room reacts exactly as in real use: `billing_state warn_80` when 80 % is crossed, `billing_state grace` with the countdown at 100 %, and once grace is used up the microphone stops, AI pauses (`ai_status` for co-hosts, `recording_stopped` for everyone) and the owner gets `plan_limit`.
+- **Without a live stream** (`mode: "account"`): the account counters are debited directly with the same split (pass is never touched; plan or trial, then grace). Every open room of that organiser gets a fresh `plan_status` and a `billing_state`. A stream that starts afterwards sees the new balance.
+- A recording that sends no audio for `STREAM_IDLE_TIMEOUT_SECONDS` (default 120) loses its stream; to test grace, start the microphone and debit within that time.
+- The UTC-day spend estimate and the per-account daily cap only count stream debits.
+- Undo by resetting the period (`invoice.paid`) or by editing the counters in Postgres; there is no credit endpoint.

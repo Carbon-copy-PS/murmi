@@ -805,6 +805,20 @@ class AccountDirectory:
         for event_pass in list(self.passes.get(host_id, [])):
             await db.save_event_pass(event_pass)
 
+    @staticmethod
+    def _allowance_view(host: Host, sub: Optional[Subscription], plan_id: str) -> dict:
+        """This period's allowance and use, in minutes (the free trial counts once)."""
+        if plan_id == "free" or sub is None:
+            return {
+                "allowanceMinutes": FREE_TRIAL_SECONDS // 60,
+                "minutesUsed": min(host.trial_seconds_used, FREE_TRIAL_SECONDS) // 60,
+            }
+        plan = get_plan(plan_id)
+        minutes = plan.allowance_minutes if plan else None
+        if minutes is None:
+            minutes = host.custom_allowance_minutes or 0
+        return {"allowanceMinutes": minutes, "minutesUsed": sub.seconds_used // 60}
+
     def account_payload(self, host_id: str | None, now: datetime | None = None) -> dict:
         mode = "on" if billing_enabled() else "off"
         host = self.get(host_id)
@@ -840,6 +854,7 @@ class AccountDirectory:
             "pastDue": ent.past_due,
             "pastDueDaysLeft": ent.past_due_days_left,
             "minutesLeft": (ent.subscription_seconds_left + ent.trial_seconds_left) // 60,
+            **self._allowance_view(host, sub, ent.effective_plan_id),
             "trialMinutesLeft": ent.trial_seconds_left // 60,
             # Account view: every valid pass (Entitlements counts a pass only in its session).
             "passMinutesLeft": pass_seconds // 60,

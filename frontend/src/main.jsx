@@ -11,6 +11,7 @@ import AdminPage from './components/admin'
 import PricingPage from './components/pricing/PricingPage'
 import VerifyEmail from './components/account/VerifyEmail'
 import ResetPassword from './components/account/ResetPassword'
+import CheckoutReturn from './components/billing/CheckoutReturn'
 import './index.css'
 import './i18n'
 import { initTheme } from './theme'
@@ -64,6 +65,15 @@ function Root() {
     }
   }, [])
 
+  return (
+    <>
+      <Page />
+      <CheckoutReturn />
+    </>
+  )
+}
+
+function Page() {
   if (publicMatch) {
     return <PublicResults publicId={decodeURIComponent(publicMatch[1])} />
   }

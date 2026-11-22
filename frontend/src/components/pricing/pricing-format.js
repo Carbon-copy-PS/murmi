@@ -1,7 +1,6 @@
 // Display helpers for the pricing page. Amounts come from /api/plans (CHF, minutes).
 
-// /api/plans lists the four public plans; the Event Pass is sold from its own strip.
-export const EVENT_PASS = { id: 'event_pass', priceChf: 19, allowanceMinutes: 180, validDays: 30 }
+export const EVENT_PASS_ID = 'event_pass'
 
 // Off by default; turn on if Carbon Copy wants the "provisional" note shown.
 export const SHOW_PROVISIONAL_NOTE = false

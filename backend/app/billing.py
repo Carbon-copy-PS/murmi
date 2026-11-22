@@ -26,7 +26,7 @@ from . import mailer
 from .accounts import EventPass, Subscription, accounts
 from .entitlements import PAST_DUE_GRACE_DAYS, PassState, billing_enabled, entitlements_for
 from .metering import ledger
-from .plans import PLANS, get_plan
+from .plans import EVENT_PASS_VALID_DAYS, PLANS, get_plan
 from .stripe_gateway import (
     LiveStripeGateway,
     StripeGateway,
@@ -45,7 +45,7 @@ SUBSCRIPTION_PLANS = ("community", "pro", "organisation")
 CHECKOUT_PLANS = SUBSCRIPTION_PLANS + ("event_pass",)
 NONPROFIT_COUPON = "murmi_nonprofit_50"
 FINAL_STATUSES = ("canceled", "incomplete_expired")
-PASS_VALID_DAYS = 30
+PASS_VALID_DAYS = EVENT_PASS_VALID_DAYS
 RESYNC_AFTER = timedelta(hours=1)
 DUNNING_DAYS = (3, 6, 7)
 DUNNING_INTERVAL_SECONDS = 3600

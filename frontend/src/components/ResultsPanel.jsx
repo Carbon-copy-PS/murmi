@@ -989,7 +989,7 @@ function CommonGroundSection({
             data-testid="cg-generate"
             disabled={!canGenerate || pending || commonGroundLocked}
             onClick={() => onGenerate(payload, defaultMode)}
-            title={commonGroundLocked ? t('plans.locked.common_ground', { plan: 'Enterprise' }) : t('cg.generateTitle', { mode: defaultModeLabel })}
+            title={commonGroundLocked ? t('billing.locked.generic') : t('cg.generateTitle', { mode: defaultModeLabel })}
           >
             {t('cg.newVersion')}
           </button>
@@ -1014,7 +1014,7 @@ function CommonGroundSection({
       {!pending && error && <p className="cg-error" data-testid="cg-error">{error}</p>}
 
       {isHost && commonGroundLocked && (
-        <p className="plan-lock" data-testid="cg-plan-lock">{t('plans.locked.common_ground', { plan: 'Enterprise' })}</p>
+        <p className="plan-lock" data-testid="cg-plan-lock">{t('billing.locked.generic')}</p>
       )}
 
       {!pending && !sorted.length && isHost && (

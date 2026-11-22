@@ -183,6 +183,7 @@ export default function SettingsPanel({
   cgInstructions = DEFAULT_CG_INSTRUCTIONS,
   onSaveCgInstructions,
   commonGroundLocked = false,
+  cgInstructionsLocked = false,
   maxVotingLifetimeHours = null,
 }) {
   const { t } = useTranslation()
@@ -222,7 +223,7 @@ export default function SettingsPanel({
           <span className="settings-section-hint">{t('settings.cgModeHint')}</span>
         </div>
         {commonGroundLocked && (
-          <p className="plan-lock" data-testid="settings-cg-lock">{t('plans.locked.common_ground', { plan: 'Enterprise' })}</p>
+          <p className="plan-lock" data-testid="settings-cg-lock">{t('billing.locked.generic')}</p>
         )}
         <div className="settings-mode-options">
           {CG_MODE_OPTIONS.map((opt) => (
@@ -234,7 +235,7 @@ export default function SettingsPanel({
               aria-pressed={cgMode === opt.id}
               onClick={() => onCgModeChange(opt.id)}
               disabled={commonGroundLocked}
-              title={commonGroundLocked ? t('plans.locked.common_ground', { plan: 'Enterprise' }) : t(`cgMode.${opt.id}.hint`)}
+              title={commonGroundLocked ? t('billing.locked.generic') : t(`cgMode.${opt.id}.hint`)}
             >
               <span className="cg-mode-btn-label">
                 {t(`cgMode.${opt.id}.label`)}
@@ -251,6 +252,9 @@ export default function SettingsPanel({
           <span className="settings-section-title">{t('settings.cgInstructions')}</span>
           <span className="settings-section-hint">{t('settings.cgInstructionsHint')}</span>
         </div>
+        {cgInstructionsLocked && (
+          <p className="plan-lock" data-testid="settings-cg-instructions-lock">{t('billing.locked.cgInstructions')}</p>
+        )}
         <textarea
           className="settings-instructions"
           value={instructionsDraft}
@@ -258,7 +262,7 @@ export default function SettingsPanel({
           rows={5}
           onChange={(e) => setInstructionsDraft(e.target.value)}
           placeholder={DEFAULT_CG_INSTRUCTIONS}
-          disabled={commonGroundLocked}
+          disabled={commonGroundLocked || cgInstructionsLocked}
           data-testid="settings-cg-instructions-input"
         />
         <div className="settings-instructions-meta">
@@ -267,6 +271,7 @@ export default function SettingsPanel({
             <button
               type="button"
               className="btn ghost sm"
+              disabled={cgInstructionsLocked}
               onClick={() => {
                 setInstructionsDraft(DEFAULT_CG_INSTRUCTIONS)
                 onSaveCgInstructions?.(DEFAULT_CG_INSTRUCTIONS)
@@ -278,7 +283,7 @@ export default function SettingsPanel({
             <button
               type="button"
               className="btn primary sm"
-              disabled={commonGroundLocked || !instructionsDirty || instructionsInvalid}
+              disabled={commonGroundLocked || cgInstructionsLocked || !instructionsDirty || instructionsInvalid}
               onClick={() => onSaveCgInstructions?.(instructionsDraft)}
               data-testid="settings-cg-instructions-save"
             >

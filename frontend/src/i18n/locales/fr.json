@@ -955,6 +955,136 @@
     "yourPlan": "Votre forfait",
     "minutesLeft": "de temps de discussion assisté par IA restant",
     "seePlans": "Voir les forfaits",
-    "logout": "Se déconnecter"
+    "logout": "Se déconnecter",
+    "documentTitle": "Tableau de bord — Murmi",
+    "signInTitle": "Connectez-vous à votre tableau de bord",
+    "signInLead": "Consultez votre offre, votre temps de discussion et vos sessions passées.",
+    "kicker": "Organisateur·rice",
+    "title": "Tableau de bord",
+    "pastDue": {
+      "title": "Votre dernier paiement n'a pas abouti",
+      "text_one": "Mettez à jour votre moyen de paiement dans les {{count}} jour pour garder votre offre.",
+      "text_other": "Mettez à jour votre moyen de paiement dans les {{count}} jours pour garder votre offre.",
+      "cta": "Mettre à jour le moyen de paiement"
+    },
+    "usedTrial": "{{used}} sur {{allowance}} minutes gratuites utilisées",
+    "usedPeriod": "{{used}} sur {{allowance}} min utilisées sur cette période",
+    "renewsOn": "Renouvellement le {{date}}. Le temps non utilisé n’est pas reporté.",
+    "endsOn": "Se termine le {{date}}. Vous passez ensuite à l’offre Free.",
+    "freeOnce": "Le temps gratuit est offert une seule fois par organisateur·rice.",
+    "pendingChange": "Passe à {{plan}} le {{date}}.",
+    "retention_one": "Les sessions sont conservées {{count}} jour.",
+    "retention_other": "Les sessions sont conservées {{count}} jours.",
+    "manageBilling": "Gérer la facturation",
+    "passes": {
+      "title": "Event Passes",
+      "row": "{{left}} · valable jusqu'au {{date}}",
+      "hint": "Choisissez le pass lorsque vous créez une session."
+    },
+    "nonprofit": {
+      "title": "Programme associations et recherche",
+      "approved": "Votre réduction de 50 % est active.",
+      "approvedUntil": "Votre réduction de 50 % est active jusqu'au {{date}}.",
+      "pending": "Votre demande est en cours d'examen.",
+      "rejected": "Votre dernière demande n'a pas été acceptée."
+    },
+    "history": {
+      "title": "Sessions",
+      "showArchived": "Afficher les archives ({{count}})",
+      "empty": "Aucune session pour le moment.",
+      "untitled": "Session sans titre",
+      "minutes_one": "{{count}} min de temps de discussion",
+      "minutes_other": "{{count}} min de temps de discussion",
+      "participants_one": "{{count}} participant·e",
+      "participants_other": "{{count}} participant·es",
+      "archived": "Archivée",
+      "expired": "Expirée",
+      "open": "Ouvrir",
+      "archive": "Archiver",
+      "unarchive": "Restaurer",
+      "archiveLocked": "L'archivage est inclus dans l'offre Organisation.",
+      "hostName": "Animateur·rice"
+    },
+    "organisation": {
+      "title": "Organisation",
+      "dpa": "Accord de traitement des données (DPA)",
+      "support": "Support prioritaire"
+    },
+    "account": {
+      "title": "Compte",
+      "deleteHint": "Supprimer votre compte résilie tout abonnement et vous déconnecte. Cette action est irréversible.",
+      "delete": "Supprimer le compte",
+      "confirmTitle": "Supprimer votre compte ?",
+      "confirmText": "Votre abonnement est résilié et votre identifiant supprimé. Cette action est irréversible."
+    }
+  },
+  "billing": {
+    "time": {
+      "hoursMinutesLeft": "{{h}} h {{m}} min restantes",
+      "hoursLeft": "{{h}} h restantes",
+      "minutesLeft": "{{m}} min restantes"
+    },
+    "meter": {
+      "pass": "Event Pass · {{time}}",
+      "pastDue_one": "Problème de paiement — {{count}} jour restant",
+      "pastDue_other": "Problème de paiement — {{count}} jours restants"
+    },
+    "aiPaused": "IA en pause",
+    "banner": {
+      "warn80": "Vous avez utilisé 80 % de votre temps de discussion avec l'IA ({{left}}).",
+      "dismiss": "Masquer",
+      "grace": "Votre temps de discussion est épuisé. Murmi continue d'écouter jusqu'à 20 minutes de plus pour que vous puissiez terminer.",
+      "graceLeft": "{{time}} d'écoute supplémentaire restante",
+      "paused": "L'IA est en pause. Le vote et les cartes existantes continuent de fonctionner."
+    },
+    "upgrade": {
+      "cta": "Passer à une offre supérieure",
+      "title": "Plus de temps de discussion",
+      "titleLow": "Ajouter du temps de discussion",
+      "titlePaused": "Votre temps de discussion est épuisé",
+      "titleFeature": "Cette fonctionnalité fait partie d’une offre payante",
+      "leadPaused": "L'IA est en pause. Le vote et les cartes existantes continuent de fonctionner. Choisissez une offre et revenez directement dans cette salle.",
+      "leadFeature": "Choisissez une offre pour la débloquer. Vous revenez directement ensuite.",
+      "perMonth": "{{time}} par mois",
+      "passMeta": "{{time}}, valable {{days}} jours",
+      "passNextSession": "Pour votre prochaine session : un pass finance les salles que vous lancez avec lui.",
+      "choose": "Choisir",
+      "manage": "Gérer",
+      "compare": "Comparer toutes les offres",
+      "keepVoting": "Continuer à voter sans l'IA",
+      "notNow": "Pas maintenant"
+    },
+    "prestart": {
+      "title": "Peu de temps de discussion restant",
+      "titleNone": "Plus de temps de discussion",
+      "low": "Il vous reste {{left}} de temps de discussion avec l'IA. Une fois épuisé, Murmi cesse d'écouter ; le vote continue de fonctionner.",
+      "none": "Murmi n'écoutera pas et ne créera pas de nouvelles cartes dans cette session. Le vote et les cartes existantes continuent de fonctionner.",
+      "continue": "Continuer quand même"
+    },
+    "checkout": {
+      "successRoom": "Temps de discussion ajouté — vous pouvez relancer le microphone.",
+      "success": "Merci — votre achat est actif.",
+      "pending": "Votre paiement est en cours de confirmation. Votre offre sera mise à jour dans un instant.",
+      "cancelled": "Paiement annulé. Rien n'a été débité."
+    },
+    "limits": {
+      "daily_cap": "La limite d'écoute quotidienne de ce compte est atteinte. Le vote continue de fonctionner.",
+      "email_unverified": "Confirmez votre e-mail pour utiliser les fonctions d'IA.",
+      "no_owner": "Les fonctions d'IA ne sont pas disponibles dans cette session.",
+      "global_spend_limit": "L'écoute par l'IA est momentanément indisponible. Le vote continue ; réessayez plus tard.",
+      "concurrent_streams": "Une autre de vos salles écoute déjà. Arrêtez-la d'abord, ou passez à une offre avec salles parallèles.",
+      "rate_limited": "Veuillez patienter un instant avant de redemander.",
+      "generic": "Les fonctions d'IA sont en pause pour cette session."
+    },
+    "locked": {
+      "cgInstructions": "Les instructions personnalisées pour les points communs sont incluses dès l’offre Community.",
+      "cohosts": "Les co-animateurs sont inclus dès l’offre Pro.",
+      "generic": "Cette fonction est incluse dans une offre payante."
+    },
+    "create": {
+      "source": "Utiliser le temps de discussion de",
+      "sourcePlan": "Votre offre ({{left}})",
+      "sourcePass": "Event Pass ({{left}}, jusqu'au {{date}})"
+    }
   }
 }

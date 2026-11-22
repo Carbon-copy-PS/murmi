@@ -372,6 +372,8 @@ async def billing_config():
         "annualEnabled": billing.annual_enabled(),
         "pricesIncludeVat": billing.prices_include_vat(),
         "turnstileSiteKey": os.environ.get("TURNSTILE_SITE_KEY", "").strip(),
+        "dpaUrl": os.environ.get("DPA_URL", "").strip(),
+        "supportPriorityEmail": os.environ.get("SUPPORT_PRIORITY_EMAIL", "").strip(),
     }
 
 
@@ -702,6 +704,63 @@ async def admin_partner(body: PartnerRequest):
     await billing.set_partner(body.hostId, body.minutesPerMonth, body.byok, datetime.now(timezone.utc))
     return {"hostId": body.hostId, "planId": "partner", "minutesPerMonth": body.minutesPerMonth,
             "byok": body.byok}
+
+
+class DebitRequest(BaseModel):
+    hostId: str = ""
+    seconds: int = 0
+
+
+@admin_router.post("/debit")
+async def admin_debit(body: DebitRequest):
+    """Manual QA only: use up `seconds` of an organiser's discussion time.
+
+    With a live stream on one of the host's sessions (the most recent), the seconds go
+    through that stream exactly as audio would: 80 % warning, grace, pause. Without one,
+    the account counters are debited directly. The owner gets fresh plan/billing state.
+    """
+    if not billing_enabled():
+        raise HTTPException(status_code=409, detail={"code": "billing_off"})
+    if not 1 <= body.seconds <= 1_000_000:
+        raise HTTPException(status_code=400, detail={"code": "invalid_request"})
+    if accounts.get(body.hostId) is None:
+        raise HTTPException(status_code=404, detail={"code": "host_not_found"})
+    from . import main  # late import: main imports this module
+    from .metering import ledger
+
+    now = datetime.now(timezone.utc)
+    live = []
+    for session_id, (_pid, stream_id) in list(main.recording_streams.items()):
+        session = main.sessions.get(session_id)
+        if session is not None and session.owner_host_id == body.hostId and ledger.has_stream(stream_id):
+            live.append((session.created_at or 0, session, stream_id))
+    if live:
+        _created, session, stream_id = max(live, key=lambda item: item[0])
+        result = ledger.debit_billed(stream_id, body.seconds, now)
+        if result.status in ("paused", "blocked"):
+            await main.pause_ai(session.id, result)
+        else:
+            main._billing_state_sent_at.pop(stream_id, None)  # no 15 s throttle for QA
+            await main.report_debit(session, stream_id, result)
+            await main.push_plan_usage(session.id, force=True)
+        mode = "stream"
+    else:
+        result = ledger.debit_account(body.hostId, body.seconds, now)
+        status = "grace" if result.status == "grace_started" else result.status
+        for session in list(main.sessions.sessions.values()):
+            if session.owner_host_id != body.hostId:
+                continue
+            await main.send_to_billing_owner(session, main._plan_payload(session, "plan_status"))
+            await main.send_to_billing_owner(session, main._billing_state(status, result))
+        mode = "account"
+    payload = accounts.account_payload(body.hostId)
+    return {
+        "hostId": body.hostId,
+        "mode": mode,
+        "status": result.status,
+        "minutesLeft": payload.get("minutesLeft"),
+        "graceSecondsLeft": result.grace_seconds_left,
+    }
 
 
 router.include_router(admin_router)

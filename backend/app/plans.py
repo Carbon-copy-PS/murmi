@@ -260,6 +260,26 @@ def plan_public(plan: Plan) -> dict:
     }
 
 
+EVENT_PASS_VALID_DAYS = 30
+
+
+def event_pass_public() -> dict:
+    """The Event Pass as a separate offer: one-time price, minutes, validity, features."""
+    plan = EVENT_PASS
+    return {
+        "id": plan.id,
+        "name": plan.name,
+        "priceChf": _price_json(plan.price_chf),
+        "billing": plan.billing,
+        "minutes": plan.allowance_minutes,
+        "validityDays": EVENT_PASS_VALID_DAYS,
+        "retentionDays": plan.retention_days,
+        "maxCohosts": plan.max_cohosts,
+        "nonprofitEligible": plan.nonprofit_eligible,
+        "features": features_payload(plan.features),
+    }
+
+
 def pcm16_seconds(pcm: bytes, sample_rate: int = AUDIO_SAMPLE_RATE) -> float:
     if not pcm:
         return 0.0

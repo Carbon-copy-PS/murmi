@@ -381,8 +381,11 @@ class CheckoutTests(StripeBillingBase):
     def test_config_endpoint(self):
         os.environ.pop("TURNSTILE_SITE_KEY", None)
         r = self.client.get("/api/billing/config")
+        with mock.patch.dict(os.environ, {"DPA_URL": "", "SUPPORT_PRIORITY_EMAIL": ""}):
+            r = self.client.get("/api/billing/config")
         self.assertEqual(r.json(), {"publishableKey": "pk_test_123", "annualEnabled": False,
-                                    "pricesIncludeVat": False, "turnstileSiteKey": ""})
+                                    "pricesIncludeVat": False, "turnstileSiteKey": "",
+                                    "dpaUrl": "", "supportPriorityEmail": ""})
 
     def test_portal_returns_url(self):
         self.signup()
@@ -1268,6 +1271,89 @@ class PartnerContactTests(StripeBillingBase):
             self.assertEqual(self.client.get("/api/billing/config").json()["turnstileSiteKey"], "0xSITE")
         with mock.patch.dict(os.environ, {"TURNSTILE_SITE_KEY": ""}):
             self.assertEqual(self.client.get("/api/billing/config").json()["turnstileSiteKey"], "")
+
+
+
+class Task12BackendTests(StripeBillingBase):
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"ADMIN_TOKEN": "admin-secret"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_config_exposes_dpa_and_priority_support(self):
+        with mock.patch.dict(os.environ, {"DPA_URL": " https://murmi.test/dpa.pdf ",
+                                          "SUPPORT_PRIORITY_EMAIL": "priority@murmi.test"}):
+            body = self.client.get("/api/billing/config").json()
+        self.assertEqual(body["dpaUrl"], "https://murmi.test/dpa.pdf")
+        self.assertEqual(body["supportPriorityEmail"], "priority@murmi.test")
+
+    def test_plans_include_event_pass(self):
+        body = self.client.get("/api/plans").json()
+        self.assertEqual([p["id"] for p in body["plans"]], ["free", "community", "pro", "organisation"])
+        event_pass = body["eventPass"]
+        self.assertEqual(event_pass["id"], "event_pass")
+        self.assertEqual(event_pass["priceChf"], 19)
+        self.assertEqual(event_pass["minutes"], 180)
+        self.assertEqual(event_pass["validityDays"], 30)
+        self.assertEqual(event_pass["billing"], "one_time")
+        self.assertFalse(event_pass["nonprofitEligible"])
+        self.assertTrue(event_pass["features"]["pdfExport"])
+        self.assertNotIn("stripe", json.dumps(event_pass).lower())
+
+    def test_me_reports_allowance_and_use(self):
+        self.signup()
+        me = self.me()
+        self.assertEqual((me["allowanceMinutes"], me["minutesUsed"]), (30, 0))
+        self.subscribe("pro")
+        me = self.me()
+        self.assertEqual((me["allowanceMinutes"], me["minutesUsed"]), (720, 0))
+
+    def test_admin_debit_requires_token(self):
+        with mock.patch.dict(os.environ, {"ADMIN_TOKEN": ""}):
+            r = self.client.post("/api/admin/debit", json={"hostId": "x", "seconds": 60})
+            self.assertEqual(r.status_code, 404)
+        r = self.client.post("/api/admin/debit", json={"hostId": "x", "seconds": 60},
+                             headers={"Authorization": "Bearer nope"})
+        self.assertEqual(r.status_code, 401)
+        r = self.client.post("/api/admin/debit", json={"hostId": "x", "seconds": 60}, headers=ADMIN)
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(r.json()["detail"]["code"], "host_not_found")
+
+    def test_admin_debit_without_stream_moves_minutes_left(self):
+        host_id = self.signup()
+        self.assertEqual(self.me()["minutesLeft"], 30)
+        r = self.client.post("/api/admin/debit", json={"hostId": host_id, "seconds": 0}, headers=ADMIN)
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post("/api/admin/debit", json={"hostId": host_id, "seconds": 600}, headers=ADMIN)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["mode"], "account")
+        self.assertEqual(r.json()["minutesLeft"], 20)
+        self.assertEqual(self.me()["minutesLeft"], 20)
+        self.assertEqual(self.me()["minutesUsed"], 10)
+        r = self.client.post("/api/admin/debit", json={"hostId": host_id, "seconds": 900}, headers=ADMIN)
+        self.assertEqual(r.json()["status"], "warn_80")  # 25 of 30 min used crosses 80 %
+
+    def test_admin_debit_goes_through_live_stream(self):
+        from backend.app import main
+
+        host_id = self.signup()
+        sid = self.client.post("/api/sessions", json={"topic": "T"}).json()["sessionId"]
+        self.addCleanup(main.recording_streams.clear)
+        self.assertIsNone(asyncio.run(main.begin_recording_stream(sid, "p1")))
+        stream_id = main.recording_streams[sid][1]
+        r = self.client.post("/api/admin/debit", json={"hostId": host_id, "seconds": 1500}, headers=ADMIN)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["mode"], r.json()["status"]), ("stream", "warn_80"))
+        self.assertEqual(self.me()["minutesLeft"], 5)
+        r = self.client.post("/api/admin/debit", json={"hostId": host_id, "seconds": 400}, headers=ADMIN)
+        self.assertEqual(r.json()["status"], "grace_started")
+        self.assertGreater(r.json()["graceSecondsLeft"], 0)
+        self.assertTrue(ledger.has_stream(stream_id))
+        r = self.client.post("/api/admin/debit", json={"hostId": host_id, "seconds": 100_000}, headers=ADMIN)
+        self.assertEqual(r.json()["status"], "paused")
+        self.assertNotIn(sid, main.recording_streams)
+        self.assertTrue(sessions.get(sid).ai_paused)
 
 
 if __name__ == "__main__":
