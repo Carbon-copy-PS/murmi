@@ -42,6 +42,17 @@ _DEV_SECRET = "murmi-dev-host-secret"
 VERIFY_TOKEN_TTL = timedelta(hours=48)
 RESET_TOKEN_TTL = timedelta(hours=1)
 SIGNUPS_PER_IP_PER_DAY = 5
+
+
+def signups_per_ip_per_day() -> int:
+    """Sign-ups allowed per network per 24 h. SIGNUPS_PER_IP_PER_DAY overrides the
+    default (useful for local QA); invalid or non-positive values fall back to 5."""
+    raw = os.environ.get("SIGNUPS_PER_IP_PER_DAY", "").strip()
+    try:
+        value = int(raw) if raw else SIGNUPS_PER_IP_PER_DAY
+    except ValueError:
+        return SIGNUPS_PER_IP_PER_DAY
+    return value if value > 0 else SIGNUPS_PER_IP_PER_DAY
 LOGIN_FAILURES_MAX = 10
 LOGIN_FAILURE_WINDOW = timedelta(minutes=15)
 MAILS_PER_HOUR = 3
@@ -588,7 +599,7 @@ class AccountDirectory:
         if not await verify_turnstile(turnstile_token, ip):
             raise AccountError("captcha_failed")
         ip_digest = ip_hash(ip)
-        if self._signups_from(ip_digest, self._now()) >= SIGNUPS_PER_IP_PER_DAY:
+        if self._signups_from(ip_digest, self._now()) >= signups_per_ip_per_day():
             raise AccountError("signup_throttled")
         if normalized in self.by_email:
             raise AccountError("email_taken")
@@ -596,7 +607,7 @@ class AccountDirectory:
         # Checks and reservation run without an await in between (single worker, one loop),
         # so concurrent signups cannot both pass the email, trial or IP checks.
         now = self._now()
-        if self._signups_from(ip_digest, now) >= SIGNUPS_PER_IP_PER_DAY:
+        if self._signups_from(ip_digest, now) >= signups_per_ip_per_day():
             raise AccountError("signup_throttled")
         if normalized in self.by_email or normalized in self._pending_signups:
             raise AccountError("email_taken")

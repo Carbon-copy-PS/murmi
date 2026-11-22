@@ -258,10 +258,21 @@ class SignupAndVerificationTests(AccountTestBase):
         response = self.signup("DUP@example.com", client=TestClient(app), expect=409)
         self.assertEqual(response.json()["detail"]["code"], "email_taken")
 
+    def test_signup_limit_env_override(self):
+        with mock.patch.dict(os.environ, {"SIGNUPS_PER_IP_PER_DAY": "2"}):
+            self.signup("o1@example.com", client=TestClient(app))
+            self.signup("o2@example.com", client=TestClient(app))
+            response = self.signup("o3@example.com", client=TestClient(app), expect=429)
+            self.assertEqual(response.json()["detail"]["code"], "signup_throttled")
+        for bad in ("0", "-3", "lots"):
+            with mock.patch.dict(os.environ, {"SIGNUPS_PER_IP_PER_DAY": bad}):
+                self.assertEqual(accounts_mod.signups_per_ip_per_day(), 5)
+
     def test_ip_signup_throttle(self):
-        for index in range(5):
-            self.signup(f"user{index}@example.com", client=TestClient(app))
-        response = self.signup("user5@example.com", client=TestClient(app), expect=429)
+        with mock.patch.dict(os.environ, {"SIGNUPS_PER_IP_PER_DAY": ""}):
+            for index in range(5):
+                self.signup(f"user{index}@example.com", client=TestClient(app))
+            response = self.signup("user5@example.com", client=TestClient(app), expect=429)
         self.assertEqual(response.json()["detail"]["code"], "signup_throttled")
         host = next(iter(accounts.hosts.values()))
         self.assertNotIn("testclient", host.signup_ip_hash or "")
