@@ -502,7 +502,9 @@ export default function SessionJoin({ onJoin }) {
       </footer>
 
       {(mode === 'join' || mode === 'host') && (
-        <div className="modal-backdrop" onClick={closeModal} data-testid="auth-modal">
+        // No backdrop-click close: a stray click would discard what the user typed.
+        // The close button still closes it.
+        <div className="modal-backdrop" data-testid="auth-modal">
           <div
             className={`modal auth-modal gate ${mode === 'host' ? 'host' : 'join'}`}
             onClick={(e) => e.stopPropagation()}

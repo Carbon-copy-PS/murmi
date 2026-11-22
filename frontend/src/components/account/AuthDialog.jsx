@@ -19,7 +19,8 @@ export default function AuthDialog({ title, lead, onClose, children, testId = 'a
   }, [onClose])
 
   return (
-    <div className="modal-backdrop" onClick={onClose} data-testid={testId}>
+    // No backdrop-click close (keeps typed input); the close button and Escape close it.
+    <div className="modal-backdrop" data-testid={testId}>
       <div
         className="modal auth-modal gate host"
         onClick={(e) => e.stopPropagation()}
