@@ -268,6 +268,8 @@ class SessionManager:
                 session.participant_names[pid] = member["name"]
             if client_id and member.get("is_host"):
                 session.host_client_ids.add(client_id)
+                if member.get("is_owner"):
+                    session.owner_client_ids.add(client_id)
                 if not session.language and member.get("language"):
                     session.language = member["language"]
             if client_id and "auto_approve" in member:
@@ -463,6 +465,19 @@ class SessionManager:
     def is_host(self, session_id: str, participant_id: str) -> bool:
         session = self.sessions.get(session_id)
         return session is not None and self._is_host(session, participant_id)
+
+    def revoke_owner_client(self, session_id: str, client_id: str) -> None:
+        """A browser that hosted as the owner account joins without being signed in as
+        that account: owner host rights follow the account, so this tab loses them (and
+        the microphone). Co-hosts are not affected."""
+        session = self.sessions.get(session_id)
+        if not session or not client_id:
+            return
+        session.owner_client_ids.discard(client_id)
+        session.host_client_ids.discard(client_id)
+        pid = session.known_participants.get(client_id)
+        if pid is not None and session.host_participant_id == pid:
+            session.host_participant_id = None
 
     def is_recorder(self, session_id: str, participant_id: str) -> bool:
         session = self.sessions.get(session_id)

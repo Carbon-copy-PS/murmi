@@ -535,6 +535,77 @@ class SessionOwnershipTests(unittest.TestCase):
         self.assertFalse(again["isHost"])
         self.assertNotIn(again["participantId"], again["hostIds"])
 
+    def _join_ws(self, client, session_id, client_id, wants_host):
+        ws = client.websocket_connect(f"/ws/{session_id}")
+        ws.__enter__()
+        self.addCleanup(lambda: ws.__exit__(None, None, None))
+        ws.send_json({"type": "join", "name": client_id, "wantsHost": wants_host, "clientId": client_id})
+        return ws, _recv_until(ws, _type("joined"))
+
+    def test_host_rights_follow_the_account_not_the_tab(self):
+        """QA: after switching accounts in one tab, the old room must not reopen with
+        host rights (or billing UI) for the new account. Co-hosts keep theirs."""
+        self._signup(self.client, "owner@example.com", plan_id="pro")
+        session_id = self.client.post("/api/sessions", json={"topic": "T"}).json()["sessionId"]
+        session = sessions.get(session_id)
+        owner_ws, seen = self._join_ws(self.client, session_id, "tab1", True)
+        self.assertTrue(seen[-1]["isHost"])
+        self.assertIn("tab1", session.owner_client_ids)
+        # The owner makes an account-less participant a co-host.
+        cohost_ws, seen = self._join_ws(TestClient(app), session_id, "cohost-tab", False)
+        cohost_pid = seen[-1]["participantId"]
+        owner_ws.send_json({"type": "set_host", "participantId": cohost_pid, "host": True})
+        _drain(owner_ws)
+        self.assertIn("cohost-tab", session.host_client_ids)
+
+        # Same tab (same client id): sign out, sign in as another account, reopen the room.
+        self.assertEqual(self.client.post("/api/auth/logout").status_code, 200)
+        other_id = self._signup(self.client, "other@example.com", plan_id="community")
+        switched_ws, seen = self._join_ws(self.client, session_id, "tab1", True)
+        joined = seen[-1]
+        seen += _drain(switched_ws)
+        self.assertFalse(joined["isHost"])
+        self.assertNotIn(joined["participantId"], joined["hostIds"])
+        self.assertNotIn("tab1", session.host_client_ids)
+        self.assertNotIn("tab1", session.owner_client_ids)
+        self.assertFalse(session.participants[joined["participantId"]].billing_owner)
+        self.assertFalse(any(m.get("type") in ("plan_status", "plan_usage", "billing_state") for m in seen))
+        self.assertNotEqual(session.owner_host_id, other_id)
+
+        # Signed out entirely: still no host rights in that tab.
+        self.client.post("/api/auth/logout")
+        _, seen = self._join_ws(self.client, session_id, "tab1", True)
+        self.assertFalse(seen[-1]["isHost"])
+
+        # The co-host keeps its rights whoever is signed in (co-host rules unchanged).
+        _, seen = self._join_ws(TestClient(app), session_id, "cohost-tab", False)
+        self.assertTrue(seen[-1]["isHost"])
+
+        # The owner signs back in on that tab: host and billing owner again.
+        login = self.client.post(
+            "/api/auth/login", json={"email": "owner@example.com", "password": "password123"})
+        self.assertEqual(login.status_code, 200)
+        _, seen = self._join_ws(self.client, session_id, "tab1", True)
+        self.assertTrue(seen[-1]["isHost"])
+        self.assertTrue(session.participants[seen[-1]["participantId"]].billing_owner)
+
+    def test_owner_flag_survives_a_restart(self):
+        from backend.app.session import SessionManager
+
+        manager = SessionManager()
+        manager.hydrate({
+            "id": "ABC123", "owner_host_id": "h1", "statements": [], "transcript": [],
+            "members": {
+                "tab1": {"participant_id": "p1", "name": "A", "is_host": True, "is_owner": True},
+                "co": {"participant_id": "p2", "name": "B", "is_host": True, "is_owner": False},
+            },
+        })
+        restored = manager.get("ABC123")
+        self.assertEqual(restored.owner_client_ids, {"tab1"})
+        self.assertEqual(restored.host_client_ids, {"tab1", "co"})
+        manager.revoke_owner_client("ABC123", "tab1")
+        self.assertEqual(restored.host_client_ids, {"co"})
+
     def test_pass_session_source_and_foreign_pass_rejected(self):
         owner_id = self._signup(self.client, "owner@example.com")
         self._add_pass(owner_id, "pass1")

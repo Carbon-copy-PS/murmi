@@ -144,6 +144,8 @@ class ParticipantRow(Base):
     language: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
     auto_approve: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     is_host: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Joined as the room's owner account (signed in as owner_host_id), not as a co-host.
+    is_owner: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class CommonGroundRow(Base):
@@ -416,6 +418,10 @@ class Database:
             await conn.execute(text(
                 "ALTER TABLE participants "
                 "ADD COLUMN IF NOT EXISTS is_host boolean NOT NULL DEFAULT false"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE participants "
+                "ADD COLUMN IF NOT EXISTS is_owner boolean NOT NULL DEFAULT false"
             ))
             await conn.execute(text(
                 "ALTER TABLE sessions "
@@ -1033,9 +1039,16 @@ class Database:
             )
             await db.commit()
 
-    async def save_participant(self, session, participant_id: str, client_id: str, name: str, language, is_host: bool = False):
+    async def save_participant(
+        self, session, participant_id: str, client_id: str, name: str, language,
+        is_host: bool = False, is_owner: Optional[bool] = None,
+    ):
+        """`is_owner=None` leaves the stored owner flag as it is."""
         if not self.enabled or not client_id:
             return
+        update_set = {"name": name, "language": language, "is_host": is_host}
+        if is_owner is not None:
+            update_set["is_owner"] = bool(is_owner)
         async with self._sessionmaker() as db:
             await self._ensure_session(db, session)
             await db.execute(
@@ -1047,10 +1060,11 @@ class Database:
                     name=name,
                     language=language,
                     is_host=is_host,
+                    is_owner=bool(is_owner),
                 )
                 .on_conflict_do_update(
                     index_elements=["session_id", "client_id"],
-                    set_={"name": name, "language": language, "is_host": is_host},
+                    set_=update_set,
                 )
             )
             await db.commit()
@@ -1286,6 +1300,7 @@ class Database:
                     "language": p.language,
                     "auto_approve": p.auto_approve,
                     "is_host": p.is_host,
+                    "is_owner": bool(getattr(p, "is_owner", False)),
                 }
                 for p in participants
             },

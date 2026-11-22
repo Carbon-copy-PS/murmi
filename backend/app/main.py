@@ -1587,6 +1587,13 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 
     session = sessions.get(session_id)
     cookie_host = _cookie_host_id(websocket.cookies)
+    if (
+        billing_enabled() and session and session.owner_host_id and client_id
+        and client_id in session.owner_client_ids and cookie_host != session.owner_host_id
+    ):
+        # This tab hosted as the owner, but another account (or none) is signed in now.
+        # Owner host rights and billing UI follow the account, not the tab's client id.
+        sessions.revoke_owner_client(session_id, client_id)
     if session and session.owner_host_id:
         already_host = bool(client_id and client_id in session.host_client_ids)
         if wants_host and not already_host and cookie_host != session.owner_host_id:
@@ -1617,6 +1624,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
     await _safe_db(db.save_participant(
         sessions.get(session_id), participant_id, client_id, name, language,
         is_host=sessions.is_host(session_id, participant_id),
+        is_owner=bool(session and client_id and client_id in session.owner_client_ids),
     ))
     await sessions.broadcast_participants(session_id)
     await sessions.broadcast_hosts(session_id)
