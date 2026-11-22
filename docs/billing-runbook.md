@@ -12,6 +12,27 @@ Operational notes for Murmi's Stripe billing. Everything here is done by an oper
 | `ADMIN_TOKEN` | Bearer secret for `/api/admin/*` and the `/admin` page (shown there as "Admin key"). When empty, every `/api/admin/*` route answers 404. Use a long random value. |
 | `OPS_ALERT_EMAIL` | Inbox for nonprofit applications, partner enquiries, disputes and failed coupon applications. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile for signup and the partner form. Empty site key means no widget; empty secret key means the backend skips the check (dev only). |
+| `SMTP_HOST` (+ `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) | Transactional mail. Empty means mails (including verification and password-reset links) are printed to stdout: dev only. |
+| `HOST_AUTH_SECRET` | Signs login cookies. Must be a long random value; `change-me`, empty and the built-in dev secret are refused on a public deployment. |
+| `ACCOUNT_DAILY_MINUTES_CAP` | Runaway backstop, per parallel room the plan allows (default 600: 600 min/day for one-room plans, 6000 for Organisation and Partner). Counts raw audio minutes, so Enhanced does not count double. At the cap new recordings are refused; live ones continue (still bounded by the allowance and grace) until twice the cap. Ops get a mail when one account uses more than half of the per-room value within an hour. |
+| `BILLING_ALLOW_INSECURE_DEV` | `1` lets a non-local test deployment start without Turnstile, SMTP, the webhook secret or `PUBLIC_BASE_URL` (warnings only). It never waives `HOST_AUTH_SECRET` and never applies with a live Stripe key. |
+
+## Production launch
+
+With billing on, startup refuses to run on a public deployment unless the billing secrets are set. "Public" means the effective public host (the host of `PUBLIC_BASE_URL`; `localhost` when it is unset) is not `localhost`/`127.0.0.1`/`::1`/`*.localhost`, **or** `STRIPE_SECRET_KEY` is a live key (`sk_live_`/`rk_live_`), whatever `PUBLIC_BASE_URL` says. Local development on localhost with a test key starts with a warning per missing item.
+
+Go-live checklist (each one is checked at startup):
+
+1. `PUBLIC_BASE_URL=https://<your domain>`.
+2. `HOST_AUTH_SECRET`: a long random value (for example `openssl rand -hex 32`). Changing it later signs everyone out.
+3. `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` for the production domain.
+4. `SMTP_HOST` (and port, user, password, from), so verification and reset links are mailed, not logged.
+5. `STRIPE_WEBHOOK_SECRET` of the production endpoint (next item).
+
+Also before launch (not checked by startup):
+
+- Create the production webhook endpoint `https://<domain>/api/stripe/webhook` in the live Dashboard with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
+- Run `stripe_setup --live` once, set a long random `ADMIN_TOKEN` and `OPS_ALERT_EMAIL`.
 
 ## Stripe catalogue: `stripe_setup`
 
@@ -49,8 +70,9 @@ Murmi's own invoices come from Stripe; Stripe does not issue Swiss QR-bills. The
 
 1. Make sure the organiser has a Murmi account (they sign up and verify their email). Copy their host id (`hostId` in `/api/auth/me`, or the Host column of the application).
 2. On `/admin`, "Invoice subscription": enter the host id, plan (`organisation`, or `partner`) and days until due (30). This creates a Stripe subscription with `collection_method=send_invoice` at the Organisation price. Stripe emails the invoice every period; the plan is active straight away on invoice terms.
+   - If the account already has an open subscription (for example Organisation by card), the call answers 409 `existing_subscription` with its id and plan, and nothing is created at Stripe. To move the customer to invoice billing, repeat it with `"replaceExisting": true`: the old subscription is cancelled first with a prorated credit (refund it in the Dashboard if they want cash), ops get a mail, and the new subscription starts a fresh period. A manual Partner row (Partner plan without a Stripe subscription) is not a conflict for plan `partner`: the invoice subscription is attached to it.
 3. Note the invoice id (`in_...`) and number shown. In the accounting tool, create the QR-bill for that amount and reference the Stripe invoice number, and send it to the customer.
-4. When the transfer arrives, enter the invoice id under "Mark an invoice as paid" (or `POST /api/admin/invoice/{id}/mark-paid`). This calls `invoice.pay(paid_out_of_band=True)`. The `invoice.paid` webhook then renews the period and resets the monthly allowance.
+4. When the transfer arrives, enter the invoice id under "Mark an invoice as paid" (or `POST /api/admin/invoice/{id}/mark-paid`). This calls `invoice.pay(paid_out_of_band=True)`. Payment does not affect the allowance: for invoice billing the monthly allowance resets on the renewal date, when Stripe opens the new period (`customer.subscription.updated`, or the hourly resync when the organiser loads the app), while that period's invoice is within its payment terms. Card subscriptions reset once the renewal invoice is paid. Each period resets once, whichever event arrives first.
 5. An unpaid invoice follows Stripe's normal past-due path: the plan keeps working for the 7-day grace period, then moves to Free rules until an invoice is paid.
 
 Using `partner` bills the Organisation price and sets the plan to Partner with the Organisation allowance (3000 minutes) unless a custom allowance is already set; adjust it with the partner form below.
@@ -61,6 +83,8 @@ Partner has no Stripe price: it is agreed individually.
 
 1. On `/admin`, "Partner plan": host id, minutes per month, and whether the partner brings their own AI key (only the flag is stored for now; key storage comes later).
 2. This sets the host's plan to `partner` with `custom_allowance_minutes`, status active. Without a Stripe subscription the row has a 30-day period that a background task renews; usage resets to zero at each renewal and nothing rolls over.
+   - If the account has an open non-Partner Stripe subscription (for example Pro by card), the call answers 409 `existing_subscription` instead of leaving Stripe charging it. Repeat with `"replaceExisting": true` to cancel it first (prorated credit, ops mail). Adjusting the minutes of an existing Partner, invoice-billed or not, is never a conflict.
+   - A Partner cannot start a Checkout subscription (409 `existing_subscription`); an Event Pass is still possible.
 3. If the partner pays by invoice, create the invoice subscription as above (plan `partner`) and keep tracking payment with mark-paid.
 
 Partner enquiries arrive at `OPS_ALERT_EMAIL` from `POST /api/partner/contact` (Turnstile-protected, no account needed, 5 per hour per address).
@@ -71,9 +95,9 @@ All calls need `Authorization: Bearer $ADMIN_TOKEN`; a wrong value is 401, an em
 
 - `GET /api/admin/nonprofit`
 - `POST /api/admin/nonprofit/{id}/decision` `{approve, note}`
-- `POST /api/admin/invoice-subscription` `{hostId, plan, daysUntilDue}`
+- `POST /api/admin/invoice-subscription` `{hostId, plan, daysUntilDue, replaceExisting?}` (409 `existing_subscription` when an open subscription exists and `replaceExisting` is not true)
 - `POST /api/admin/invoice/{id}/mark-paid`
-- `POST /api/admin/partner` `{hostId, minutesPerMonth, byok}`
+- `POST /api/admin/partner` `{hostId, minutesPerMonth, byok, replaceExisting?}` (same 409 for an open non-Partner Stripe subscription)
 - `POST /api/admin/debit` `{hostId, seconds}` (manual QA only, see below)
 
 ## Manual QA: using up discussion time (`/api/admin/debit`)
@@ -90,7 +114,7 @@ curl -s -X POST localhost:8000/api/admin/debit \
 - **With a live stream** (the organiser's most recent session that is recording): the seconds go through the metering ledger as if that much audio had arrived (Enhanced analysis is not doubled here). The owner's room reacts exactly as in real use: `billing_state warn_80` when 80 % is crossed, `billing_state grace` with the countdown at 100 %, and once grace is used up the microphone stops, AI pauses (`ai_status` for co-hosts, `recording_stopped` for everyone) and the owner gets `plan_limit`.
 - **Without a live stream** (`mode: "account"`): the account counters are debited directly with the same split (pass is never touched; plan or trial, then grace). Every open room of that organiser gets a fresh `plan_status` and a `billing_state`. A stream that starts afterwards sees the new balance.
 - A recording that sends no audio for `STREAM_IDLE_TIMEOUT_SECONDS` (default 120) loses its stream; to test grace, start the microphone and debit within that time.
-- The UTC-day spend estimate and the per-account daily cap only count stream debits.
+- The UTC-day spend estimate and the per-account daily cap only count stream debits (raw audio seconds).
 - Undo by resetting the period (`invoice.paid`) or by editing the counters in Postgres; there is no credit endpoint.
 
 ## Retention: Free 48 h is recorded, not enforced

@@ -278,9 +278,9 @@ class MeteringTests(LedgerTestBase):
 
     def test_daily_cap_and_global_spend_limit_block_new_streams(self):
         self.host("o", plan_id="organisation")
-        with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "1"}):
+        with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "1"}):  # x10 rooms
             self.assertIsNone(self.start("o1", host_id="o", session_id="A"))
-            self.debit("o1", 60)
+            self.debit("o1", 600)
             self.ledger.end_stream("o1")
             self.assertEqual(self.start("o2", host_id="o", session_id="B"), "daily_cap")
             self.clock.now = NOW + timedelta(days=1)
@@ -354,20 +354,59 @@ class MeteringTests(LedgerTestBase):
         self.assertEqual(len(db.events), 1)  # nothing is written twice
 
     def test_daily_cap_pauses_a_live_stream_and_it_stays_paused(self):
-        self.host("o", plan_id="organisation")
+        self.host("c", plan_id="community")
         with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "1"}):
-            self.assertIsNone(self.start("o1", host_id="o"))
-            self.assertEqual(self.debit("o1", 60).status, "ok")
-            result = self.debit("o1", 1)
+            self.assertIsNone(self.start("c1", host_id="c"))
+            self.assertEqual(self.debit("c1", 60).status, "ok")
+            # At the cap only new recordings are refused; the live one carries on ...
+            self.assertEqual(self.start("c2", host_id="c", session_id="B"), "daily_cap")
+            self.assertEqual(self.debit("c1", 60).status, "ok")
+            # ... until the runaway ceiling (twice the cap).
+            result = self.debit("c1", 1)
             self.assertEqual(result.status, "paused")
             self.assertEqual(result.reason, "daily_cap")
-            self.assertEqual(self.sub("o").seconds_used, 60)
+            self.assertEqual(self.sub("c").seconds_used, 120)
             # A new UTC day does not revive a stream the cap paused.
             self.clock.now = NOW + timedelta(days=1)
-            result = self.debit("o1", 1)
+            result = self.debit("c1", 1)
             self.assertEqual(result.status, "paused")
             self.assertEqual(result.reason, "daily_cap")
-            self.assertEqual(self.sub("o").seconds_used, 60)
+            self.assertEqual(self.sub("c").seconds_used, 120)
+
+    def test_organisation_event_8_rooms_90_minutes_not_cut_by_daily_cap(self):
+        self.host("o", plan_id="organisation")
+        with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "600"}):
+            rooms = [f"r{i}" for i in range(8)]
+            for i, room in enumerate(rooms):
+                self.assertIsNone(self.start(room, host_id="o", session_id=f"S{i}"))
+            for _minute in range(90):
+                self.clock.now += timedelta(minutes=1)
+                for room in rooms:
+                    self.assertIn(self.debit(room, 60).status, ("ok", "warn_80"))
+            self.assertEqual(self.sub("o").seconds_used, 8 * 90 * 60)
+            # A ninth room may still start: 720 min is far below 10 rooms x 600 min.
+            self.assertIsNone(self.start("r8", host_id="o", session_id="S8"))
+
+    def test_daily_cap_counts_raw_not_enhanced_seconds(self):
+        self.host("c", plan_id="community")
+        with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "1"}):
+            self.assertIsNone(self.start("e1", host_id="c", quality="enhanced"))
+            self.debit("e1", 40)  # 80 s billed, 40 s of audio
+            self.assertEqual(self.sub("c").seconds_used, 80)
+            self.ledger.end_stream("e1")
+            self.assertIsNone(self.start("e2", host_id="c", session_id="B"))
+            self.debit("e2", 20)
+            self.ledger.end_stream("e2")
+            self.assertEqual(self.start("e3", host_id="c", session_id="C"), "daily_cap")
+
+    def test_daily_cap_scales_with_plan_concurrency(self):
+        self.host("c", plan_id="community")
+        self.host("o", plan_id="organisation")
+        now = self.clock()
+        cap = self.ledger.daily_cap_seconds
+        with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "600"}):
+            self.assertEqual(cap(self.accounts.state("c", now), now), 600 * 60)
+            self.assertEqual(cap(self.accounts.state("o", now), now), 10 * 600 * 60)
 
     def test_grace_pause_has_no_daily_cap_reason(self):
         self.host(plan_id="community", seconds_used=COMMUNITY_SECONDS - 1)

@@ -269,11 +269,13 @@ def _lapsed(sub: Subscription, now: datetime) -> bool:
 
 
 async def apply_stripe_state(
-    host_id: str, sub: Optional[dict], now: datetime, *, clear_past_due: bool = False
+    host_id: str, sub: Optional[dict], now: datetime, *, clear_past_due: bool = False,
+    paid_invoice: Optional[dict] = None,
 ) -> None:
     """Idempotent: make the host's subscription row match Stripe's `sub` (a fresh fetch).
 
     `clear_past_due` is set by invoice.paid: a paid invoice ends a past-due episode.
+    `paid_invoice` is that invoice: a paid renewal opens the new allowance period.
     Without it, a row that has been past due for 7+ days (or was disputed) stays on Free
     rules even if Stripe already reports `active` again, until an invoice is paid.
     """
@@ -307,6 +309,7 @@ async def apply_stripe_state(
     pending_plan = await _call(_plan_for_price, schedule_next_price(sub, end))
     pending = pending_plan.id if pending_plan is not None and pending_plan.id != plan.id else None
     loser: Optional[str] = None
+    period_reset = False
 
     # --- read-decide-mutate: no await until the persist below ---
     live = accounts.subscriptions.get(host_id)
@@ -323,8 +326,15 @@ async def apply_stripe_state(
         live.pending_plan_id = pending
         if status == "past_due" and live.past_due_since is None:
             live.past_due_since = now
+        if _period_advanced(live, start, end) and _renewal_settled(sub, status, paid_invoice):
+            # Monthly reset (unused time does not roll over), from whichever of
+            # invoice.paid, subscription.updated or the /me resync sees the new period
+            # first; the others find it already open. Done here, with no await since
+            # the read, so live debits are only ever zeroed by this one reset.
+            ledger.reset_period(host_id, start, end)
+            period_reset = True
         row = live
-    elif live is not None and live.stripe_subscription_id and live.status not in FINAL_STATUSES:
+    elif live is not None and _is_live_row(live):
         if status in FINAL_STATUSES:
             _log.info("Finished subscription %s does not replace live %s", stripe_id, live.stripe_subscription_id)
             return
@@ -376,8 +386,42 @@ async def apply_stripe_state(
     if loser:
         kept = accounts.subscriptions[host_id].stripe_subscription_id if host_id in accounts.subscriptions else None
         await _cancel_duplicate(host_id, loser, kept)
-    if _is_activation(before, _snapshot(host_id, now)):
+    if period_reset or _is_activation(before, _snapshot(host_id, now)):
         await _after_activation(host_id)
+
+
+def _is_live_row(live: Subscription) -> bool:
+    """An open row a new Stripe subscription must not silently replace: an open Stripe
+    subscription, or an active manual Partner row (no Stripe id, agreed by hand)."""
+    if live.status in FINAL_STATUSES:
+        return False
+    return bool(live.stripe_subscription_id) or live.plan_id == "partner"
+
+
+def _period_advanced(live: Subscription, start: Optional[datetime], end: Optional[datetime]) -> bool:
+    if start is None or end is None:
+        return False
+    current = _utc(live.period_start)
+    return current is None or start > current
+
+
+_PERIOD_INVOICE_REASONS = ("subscription_cycle", "subscription_create")
+
+
+def _renewal_settled(sub: dict, status: str, paid_invoice: Optional[dict]) -> bool:
+    """May a renewed period's allowance open? Invoice billing (send_invoice) opens it on
+    the renewal date, while the invoice is still within its payment terms; card billing
+    once the period's invoice is paid (`invoice.paid`, or a paid `latest_invoice`). An
+    update (proration) invoice never opens a period."""
+    if status not in ("active", "trialing"):
+        return False
+    if sub.get("collection_method") == "send_invoice":
+        return True
+    if paid_invoice is not None:
+        return paid_invoice.get("billing_reason") in _PERIOD_INVOICE_REASONS
+    latest = sub.get("latest_invoice")
+    return (isinstance(latest, dict) and latest.get("status") == "paid"
+            and latest.get("billing_reason") in _PERIOD_INVOICE_REASONS)
 
 
 def _upgrade_guard(current: str, new: str, status: str, sub: dict, paid: bool) -> str:
@@ -580,21 +624,9 @@ async def _invoice_paid(gateway: StripeGateway, invoice: dict, now: datetime) ->
         _log.warning("invoice.paid for unknown customer %s", invoice.get("customer"))
         return
     sub = await _call(gateway.retrieve_subscription, sub_id)
-    await apply_stripe_state(host_id, sub, now, clear_past_due=True)
-    live = accounts.subscriptions.get(host_id)
-    if live is None or live.stripe_subscription_id != sub_id:
-        return
-    if invoice.get("billing_reason") not in ("subscription_cycle", "subscription_create"):
-        return
-    start, end = subscription_period(sub)
-    if start is None or end is None:
-        return
-    current = _utc(live.period_start)
-    if current is not None and start <= current:
-        return  # this period was already opened (by checkout/confirm or an earlier delivery)
-    ledger.reset_period(host_id, start, end)  # monthly reset: unused time does not roll over
-    await _persist_sub(live)
-    await _after_activation(host_id)
+    # Clears a past-due episode and, if Stripe already shows the next period, opens it
+    # (the monthly reset lives in apply_stripe_state, idempotent per period).
+    await apply_stripe_state(host_id, sub, now, clear_past_due=True, paid_invoice=invoice)
 
 
 async def _invoice_payment_failed(gateway: StripeGateway, invoice: dict, now: datetime) -> None:
@@ -816,8 +848,9 @@ def nonprofit_coupon_for(host, plan_id: str, now: datetime) -> Optional[str]:
 
 
 def has_open_subscription(host_id: str) -> bool:
+    """An open Stripe subscription, or an active manual Partner row."""
     sub = accounts.subscriptions.get(host_id)
-    return bool(sub and sub.stripe_subscription_id and sub.status not in FINAL_STATUSES)
+    return sub is not None and _is_live_row(sub)
 
 
 def prices_include_vat() -> bool:
@@ -1036,13 +1069,70 @@ async def run_nonprofit_reminders(now: datetime) -> int:
     return sent
 
 
-async def create_invoice_subscription(host_id: str, plan_id: str, days_until_due: int, now: datetime) -> dict:
+class ExistingSubscription(Exception):
+    """The account already has an open subscription; the admin must opt in to replace it."""
+
+    def __init__(self, row: Subscription):
+        super().__init__(row.stripe_subscription_id or row.plan_id)
+        self.row = row
+
+    def payload(self) -> dict:
+        return {
+            "code": "existing_subscription",
+            "subscriptionId": self.row.stripe_subscription_id,
+            "planId": self.row.plan_id,
+            "status": self.row.status,
+        }
+
+
+def _is_manual_partner(row: Optional[Subscription]) -> bool:
+    return (row is not None and row.plan_id == "partner" and not row.stripe_subscription_id
+            and row.status not in FINAL_STATUSES)
+
+
+async def _end_replaced_subscription(host_id: str, row: Subscription, reason: str) -> None:
+    """Admin replace: cancel the open Stripe subscription now with a prorated credit
+    (raises, changing nothing locally, if Stripe refuses), then close the local row so
+    the replacement opens a fresh period instead of being cancelled as a duplicate."""
+    old_id = row.stripe_subscription_id
+    if old_id:
+        await _call(_require_gateway().cancel_subscription, old_id, prorate=True)
+        _duplicates_handled.add(old_id)
+    live = accounts.subscriptions.get(host_id)
+    if live is not None and live.stripe_subscription_id == old_id and live.status not in FINAL_STATUSES:
+        live.status = "canceled"
+        live.cancel_at_period_end = False
+        live.pending_plan_id = None
+        await _persist_sub(live)
+    await _alert_ops(
+        "Murmi: subscription replaced by an admin",
+        f"Host {host_id}: {reason}. The previous {row.plan_id} subscription "
+        f"{old_id or '(manual, no Stripe subscription)'} was ended"
+        + (" with a prorated credit (customer balance); refund it in the Dashboard if the "
+           "customer asks for cash." if old_id else "."),
+    )
+
+
+async def create_invoice_subscription(
+    host_id: str, plan_id: str, days_until_due: int, now: datetime, *, replace_existing: bool = False
+) -> dict:
     """Invoice billing for `organisation` (Stripe price) or `partner` (billed at the
-    Organisation price; the row becomes Partner once the custom allowance is set)."""
+    Organisation price; the row becomes Partner once the custom allowance is set).
+
+    Refuses (ExistingSubscription) when the account already has an open subscription,
+    unless `replace_existing`: then the old one is cancelled first (prorated) and ops are
+    alerted. A manual Partner row (no Stripe subscription yet) is not a conflict for
+    `partner`: the invoice subscription is attached to it."""
     host = accounts.get(host_id)
     if host is None:
         raise LookupError("host")
     gateway = _require_gateway()
+    existing = accounts.subscriptions.get(host.id)
+    attach = plan_id == "partner" and _is_manual_partner(existing)
+    if existing is not None and _is_live_row(existing) and not attach:
+        if not replace_existing:
+            raise ExistingSubscription(existing)
+        await _end_replaced_subscription(host.id, existing, f"moved to invoice billing ({plan_id})")
     customer = await _call(gateway.ensure_customer, host.id, host.email, host.stripe_customer_id)
     await set_customer_id(host.id, customer)
     price_id = await _call(gateway.price_id, PLANS["organisation"].stripe_lookup_key)
@@ -1050,6 +1140,9 @@ async def create_invoice_subscription(host_id: str, plan_id: str, days_until_due
         gateway.create_invoice_subscription, customer, price_id, days_until_due,
         {"host_id": host.id, "billing": "invoice", "plan": plan_id},
     )
+    row = accounts.subscriptions.get(host.id)
+    if plan_id == "partner" and _is_manual_partner(row):
+        row.stripe_subscription_id = sub.get("id")  # attach (no await since the check)
     await apply_stripe_state(host.id, sub, now)
     if plan_id == "partner":
         row = accounts.subscriptions.get(host.id)
@@ -1068,13 +1161,25 @@ async def create_invoice_subscription(host_id: str, plan_id: str, days_until_due
     }
 
 
-async def set_partner(host_id: str, minutes_per_month: int, byok: bool, now: datetime) -> Subscription:
+async def set_partner(
+    host_id: str, minutes_per_month: int, byok: bool, now: datetime, *, replace_existing: bool = False
+) -> Subscription:
     """Manual Partner plan: no Stripe price, status active, a 30-day period that
-    `roll_partner_periods` renews (usage resets monthly, nothing rolls over)."""
+    `roll_partner_periods` renews (usage resets monthly, nothing rolls over).
+
+    An open non-Partner Stripe subscription (e.g. Pro by card) would keep charging, so
+    it is refused (ExistingSubscription) unless `replace_existing`, which cancels it first
+    (prorated) and alerts ops. An invoice-billed Partner row is just updated."""
     host = accounts.get(host_id)
     if host is None:
         raise LookupError("host")
     now = _utc(now)
+    existing = accounts.subscriptions.get(host_id)
+    if (existing is not None and existing.stripe_subscription_id
+            and existing.status not in FINAL_STATUSES and existing.plan_id != "partner"):
+        if not replace_existing:
+            raise ExistingSubscription(existing)
+        await _end_replaced_subscription(host_id, existing, "moved to a manual Partner plan")
     host.custom_allowance_minutes = int(minutes_per_month)
     host.byok = bool(byok)  # only the flag is stored; key storage comes later
     row = accounts.subscriptions.get(host_id)
@@ -1084,6 +1189,10 @@ async def set_partner(host_id: str, minutes_per_month: int, byok: bool, now: dat
             period_start=now, period_end=now + timedelta(days=PARTNER_PERIOD_DAYS),
         )
     else:
+        if row.status in FINAL_STATUSES:
+            # A finished Stripe subscription no longer renews this row (and a resync of
+            # it would cancel the Partner plan): it becomes a manual row.
+            row.stripe_subscription_id = None
         row.plan_id = "partner"
         row.status = "active"
         row.past_due_since = None

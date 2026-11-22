@@ -31,7 +31,7 @@ from .reporting import (
     build_selected_overlaps,
     narrative_evidence,
 )
-from .accounts import accounts
+from .accounts import accounts, public_base_url
 from .entitlements import billing_enabled, retention_expiry, session_entitlements, set_account_state_provider
 from .metering import DebitResult, SynthesisRateLimiter, ledger, synthesis_limiter
 from .plans import PUBLIC_PLAN_ORDER, event_pass_public, get_plan, pcm16_seconds, plan_public
@@ -463,18 +463,61 @@ async def voting_watch_loop():
             print(f"Voting watch error: {exc}")
 
 
-_DEFAULT_AUTH_SECRETS = ("", "change-me")
-_LOCAL_HOSTNAMES = ("localhost", "127.0.0.1")
+_DEFAULT_AUTH_SECRETS = ("", "change-me", "murmi-dev-host-secret")
+_LOCAL_HOSTNAMES = ("localhost", "127.0.0.1", "::1")
+
+
+def _is_local_host(host: str) -> bool:
+    host = (host or "").strip().lower().strip("[]")
+    return host in _LOCAL_HOSTNAMES or host.endswith(".localhost")
 
 
 def _is_local_url(url: str) -> bool:
-    if not url:
-        return True
-    return (urlparse(url).hostname or "") in _LOCAL_HOSTNAMES
+    return _is_local_host(urlparse(url).hostname or "") if url else True
 
 
-def startup_safety_checks(db_enabled: bool) -> None:
-    """Refuse to start in configurations that would be unsafe or lose billing state."""
+def _live_stripe_key() -> bool:
+    key = os.environ.get("STRIPE_SECRET_KEY", "").strip()
+    return key.startswith(("sk_live_", "rk_live_"))
+
+
+def effective_public_host() -> str:
+    """The host organisers' links, Checkout returns and cookies are for: PUBLIC_BASE_URL's
+    host, else the localhost fallback that `accounts.public_base_url()` uses."""
+    return (urlparse(public_base_url()).hostname or "").lower()
+
+
+def is_public_deployment() -> bool:
+    """Not local dev: the effective public host is not localhost, or Stripe runs on a
+    live key (a live key means real customers, whatever PUBLIC_BASE_URL says)."""
+    return _live_stripe_key() or not _is_local_host(effective_public_host())
+
+
+def _billing_config_problems() -> tuple[list[str], list[str]]:
+    """(problems the BILLING_ALLOW_INSECURE_DEV escape hatch may waive, problems it may not)."""
+    env = lambda name: os.environ.get(name, "").strip()  # noqa: E731
+    waivable, hard = [], []
+    if not env("PUBLIC_BASE_URL"):
+        waivable.append("PUBLIC_BASE_URL is not set (links and Checkout return to http://localhost:5173)")
+    if not env("TURNSTILE_SECRET_KEY"):
+        waivable.append("TURNSTILE_SECRET_KEY is empty (signup has no captcha)")
+    if not env("STRIPE_WEBHOOK_SECRET"):
+        waivable.append("STRIPE_WEBHOOK_SECRET is empty (/api/stripe/webhook answers 503; renewals and cancellations are missed)")
+    if not env("SMTP_HOST"):
+        waivable.append("SMTP_HOST is empty (verification and password-reset links are printed to the logs)")
+    if env("HOST_AUTH_SECRET") in _DEFAULT_AUTH_SECRETS:
+        hard.append("HOST_AUTH_SECRET is empty or a default value (login cookies can be forged)")
+    return waivable, hard
+
+
+def startup_safety_checks(db_enabled: bool, *, warn: bool = True) -> None:
+    """Refuse to start in configurations that would be unsafe or lose billing state.
+
+    With BILLING_MODE=on on a public deployment (see `is_public_deployment`), every
+    secret billing depends on must be set. Local dev (localhost, test Stripe key) only
+    gets warnings. BILLING_ALLOW_INSECURE_DEV=1 turns the refusal into warnings for a
+    non-local test deployment, except for HOST_AUTH_SECRET and never with a live key.
+    """
     workers = os.environ.get("WEB_CONCURRENCY", "").strip()
     if workers:
         try:
@@ -489,24 +532,35 @@ def startup_safety_checks(db_enabled: bool) -> None:
         raise RuntimeError("BILLING_MODE=on requires Postgres")
     secret = os.environ.get("HOST_AUTH_SECRET", "").strip()
     public_url = os.environ.get("PUBLIC_BASE_URL", "").strip().lower()
-    if secret in _DEFAULT_AUTH_SECRETS:
-        if public_url.startswith("https://"):
+    if not billing_enabled():
+        if secret in _DEFAULT_AUTH_SECRETS and public_url.startswith("https://"):
             raise RuntimeError(
                 "HOST_AUTH_SECRET is empty or 'change-me' on a public https deployment; set a long random value"
             )
-        if billing_enabled():
-            if not _is_local_url(public_url):
-                raise RuntimeError(
-                    "HOST_AUTH_SECRET is empty or 'change-me' with BILLING_MODE=on; set a long random value"
-                )
-            print(
-                "WARNING " + "!" * 20 + "\n"
-                "WARNING: HOST_AUTH_SECRET is empty or 'change-me' while BILLING_MODE=on.\n"
-                "WARNING: allowed only because PUBLIC_BASE_URL is unset or local. Never deploy like this.\n"
-                "WARNING " + "!" * 20
+        return
+    waivable, hard = _billing_config_problems()
+    if not waivable and not hard:
+        return
+    if is_public_deployment():
+        hatch = os.environ.get("BILLING_ALLOW_INSECURE_DEV", "").strip().lower() in ("1", "true", "yes", "on")
+        refused = hard if hatch and not _live_stripe_key() else waivable + hard
+        if refused:
+            where = "a live Stripe key" if _live_stripe_key() else f"public host {effective_public_host()!r}"
+            raise RuntimeError(
+                f"Refusing to start: BILLING_MODE=on with {where}, but: " + "; ".join(refused)
+                + ". Set them in .env (see docs/billing-runbook.md, 'Production launch')."
             )
-    if billing_enabled() and public_url.startswith("https://") and not os.environ.get("SMTP_HOST", "").strip():
-        print("WARNING: billing is on but SMTP_HOST is empty; verification mails are only printed to stdout")
+        label = "on a non-local test deployment (BILLING_ALLOW_INSECURE_DEV=1)"
+    else:
+        label = "for local development only"
+    if warn:
+        print(
+            "WARNING " + "!" * 20 + "\n"
+            + "".join(f"WARNING: {problem}\n" for problem in waivable + hard)
+            + f"WARNING: allowed {label}: the public host is {effective_public_host()!r}. "
+            "Never deploy like this.\n"
+            "WARNING " + "!" * 20
+        )
 
 
 @asynccontextmanager
@@ -527,11 +581,9 @@ async def lifespan(_app: FastAPI):
         db.enabled = False
         sessions.ttl_seconds = None
     # A DB that failed to connect must not leave billing running on an empty in-memory ledger.
-    startup_safety_checks(db.enabled)
+    startup_safety_checks(db.enabled, warn=False)
     set_account_state_provider(accounts.state)
     accounts.gateway = billing.get_gateway()  # cancels Stripe subscriptions on account deletion
-    if billing_enabled() and not billing.webhook_configured():
-        print("WARNING: billing is on but STRIPE_WEBHOOK_SECRET is empty; /api/stripe/webhook answers 503")
     purge_task = asyncio.create_task(purge_loop())
     voting_task = asyncio.create_task(voting_watch_loop())
     flush_task = asyncio.create_task(metering_flush_loop())

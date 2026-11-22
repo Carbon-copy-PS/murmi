@@ -486,6 +486,14 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(third.state(host.id, now).plan_id, "pro")
 
 
+PROD_ENV = {
+    "BILLING_MODE": "on", "HOST_AUTH_SECRET": "a-long-random-secret",
+    "PUBLIC_BASE_URL": "https://murmi.example", "SMTP_HOST": "smtp.example",
+    "TURNSTILE_SECRET_KEY": "turnstile-secret", "STRIPE_WEBHOOK_SECRET": "whsec_x",
+    "STRIPE_SECRET_KEY": "sk_test_x", "BILLING_ALLOW_INSECURE_DEV": "",
+}
+
+
 class StartupChecksTests(unittest.TestCase):
     def test_billing_on_requires_postgres(self):
         with mock.patch.dict(os.environ, {"BILLING_MODE": "on", "WEB_CONCURRENCY": "1"}):
@@ -536,11 +544,65 @@ class StartupChecksTests(unittest.TestCase):
                 self.assertIn("HOST_AUTH_SECRET", out.getvalue())
 
     def test_billing_on_real_secret_starts(self):
-        with mock.patch.dict(os.environ, {
-            "BILLING_MODE": "on", "HOST_AUTH_SECRET": "a-long-random-secret",
-            "PUBLIC_BASE_URL": "https://murmi.example", "SMTP_HOST": "smtp.example",
-        }):
+        with mock.patch.dict(os.environ, PROD_ENV):
             startup_safety_checks(db_enabled=True)
+
+    def test_billing_on_public_host_refuses_each_missing_secret(self):
+        for name, value in (("TURNSTILE_SECRET_KEY", ""), ("STRIPE_WEBHOOK_SECRET", ""),
+                            ("SMTP_HOST", ""), ("HOST_AUTH_SECRET", "change-me"),
+                            ("HOST_AUTH_SECRET", "murmi-dev-host-secret"), ("HOST_AUTH_SECRET", "")):
+            with mock.patch.dict(os.environ, {**PROD_ENV, name: value}):
+                with self.assertRaises(RuntimeError) as raised:
+                    startup_safety_checks(db_enabled=True)
+                self.assertIn(name, str(raised.exception))
+
+    def test_live_stripe_key_without_public_base_url_refused(self):
+        # The effective host decides, not PUBLIC_BASE_URL being empty: a live key is public.
+        env = {**PROD_ENV, "PUBLIC_BASE_URL": "", "STRIPE_SECRET_KEY": "sk_live_x"}
+        with mock.patch.dict(os.environ, env):
+            with self.assertRaises(RuntimeError) as raised:
+                startup_safety_checks(db_enabled=True)
+            self.assertIn("PUBLIC_BASE_URL", str(raised.exception))
+        with mock.patch.dict(os.environ, {**env, "PUBLIC_BASE_URL": "http://localhost:5173",
+                                          "TURNSTILE_SECRET_KEY": ""}):
+            with self.assertRaises(RuntimeError):
+                startup_safety_checks(db_enabled=True)  # sk_live_ + localhost: still public
+
+    def test_local_dev_with_billing_on_starts_with_warnings(self):
+        """Like the dev .env: BILLING_MODE=on, test key, no PUBLIC_BASE_URL, no Turnstile,
+        no SMTP, no HOST_AUTH_SECRET."""
+        import contextlib
+        import io
+
+        for url in (None, "http://localhost:5173", "http://app.localhost:5173", "http://[::1]:8000"):
+            env = {"BILLING_MODE": "on", "STRIPE_SECRET_KEY": "sk_test_x", "HOST_AUTH_SECRET": "",
+                   "TURNSTILE_SECRET_KEY": "", "SMTP_HOST": "", "STRIPE_WEBHOOK_SECRET": ""}
+            if url is not None:
+                env["PUBLIC_BASE_URL"] = url
+            with mock.patch.dict(os.environ, env):
+                if url is None:
+                    os.environ.pop("PUBLIC_BASE_URL", None)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    startup_safety_checks(db_enabled=True)
+                for name in ("TURNSTILE_SECRET_KEY", "SMTP_HOST", "STRIPE_WEBHOOK_SECRET", "HOST_AUTH_SECRET"):
+                    self.assertIn(name, out.getvalue())
+
+    def test_insecure_dev_hatch_waives_all_but_auth_secret_and_live_key(self):
+        import contextlib
+        import io
+
+        env = {**PROD_ENV, "PUBLIC_BASE_URL": "https://staging.murmi.example",
+               "TURNSTILE_SECRET_KEY": "", "SMTP_HOST": "", "BILLING_ALLOW_INSECURE_DEV": "1"}
+        with mock.patch.dict(os.environ, env):
+            with contextlib.redirect_stdout(io.StringIO()):
+                startup_safety_checks(db_enabled=True)
+        with mock.patch.dict(os.environ, {**env, "HOST_AUTH_SECRET": "change-me"}):
+            with self.assertRaises(RuntimeError):
+                startup_safety_checks(db_enabled=True)
+        with mock.patch.dict(os.environ, {**env, "STRIPE_SECRET_KEY": "sk_live_x"}):
+            with self.assertRaises(RuntimeError):
+                startup_safety_checks(db_enabled=True)
 
     def test_multiple_workers_refused(self):
         with mock.patch.dict(os.environ, {"BILLING_MODE": "off", "WEB_CONCURRENCY": "2"}):

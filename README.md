@@ -78,6 +78,9 @@ Copy [`.env.example`](.env.example) to `.env`. Never commit `.env`.
 | `PUBLIC_BASE_URL` | Public origin of the app (for example `https://murmi.example.org`). Used for Checkout and portal return URLs and links in mails. |
 | `ADMIN_TOKEN` | Long random secret for `/api/admin/*` and the `/admin` page. Empty = those routes answer 404. |
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret for sign-up and the partner form. Empty skips the check (development only). |
+| `BILLING_ALLOW_INSECURE_DEV` | `1` lets a non-local **test** deployment start with billing on while Turnstile, SMTP, the webhook secret or `PUBLIC_BASE_URL` are missing (warnings only). Never with a live Stripe key, and never without a real `HOST_AUTH_SECRET`. |
+
+With billing on, a public deployment (a non-localhost `PUBLIC_BASE_URL`, or any live Stripe key) refuses to start unless `PUBLIC_BASE_URL`, `TURNSTILE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SMTP_HOST` and a non-default `HOST_AUTH_SECRET` are all set. Local development on localhost with a test key starts with warnings.
 
 **Self-hosting:** set `BILLING_MODE=off` (or leave `STRIPE_SECRET_KEY` empty) to run Murmi exactly as before: no sign-in for hosts, all features, any model, no usage limits. Billing details for operators are in [`docs/billing-runbook.md`](docs/billing-runbook.md).
 

@@ -387,16 +387,17 @@ class BillingWebsocketTests(unittest.TestCase):
     def test_daily_cap_pauses_live_stream_with_daily_cap_code(self):
         _host_id, session_id = self._owned_session(seconds_left=600)
         owner, _ = self._join(self.client, session_id, "Owner", "owner-client", True)
-        with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "0.02"}):  # 1.2 s
+        # 1.2 s cap; a live stream pauses at twice the cap (2.4 s), so the 4th frame stops.
+        with mock.patch.dict(os.environ, {"ACCOUNT_DAILY_MINUTES_CAP": "0.02"}):
             owner.send_json({"type": "set_recording", "recording": True})
             _recv_until(owner, _type("recording_started"))
             seen = []
-            for _ in range(3):
+            for _ in range(4):
                 owner.send_json({"type": "audio_frame", "audio": ONE_SECOND_FRAME})
                 seen.extend(_drain(owner))
         limits = [m["code"] for m in seen if m.get("type") == "plan_limit"]
         self.assertEqual(limits, ["daily_cap"])
-        self.assertEqual(len(self.bridge.frames), 2)
+        self.assertEqual(len(self.bridge.frames), 3)
         self.assertFalse(sessions.get(session_id).recording)
 
     def test_handler_crash_frees_the_stream(self):

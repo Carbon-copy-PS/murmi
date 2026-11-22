@@ -1356,5 +1356,237 @@ class Task12BackendTests(StripeBillingBase):
         self.assertTrue(sessions.get(sid).ai_paused)
 
 
+class FinalReviewFixTests(StripeBillingBase):
+    """Final review I1 (period reset when Stripe opens a new period) and I2 (admin
+    endpoints refuse to stack subscriptions)."""
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"ADMIN_TOKEN": "admin-secret", "OPS_ALERT_EMAIL": "ops@murmi.test"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def advance_period(self, sub_id, latest_invoice=None):
+        """What Stripe does on the renewal date: the item's period moves on 30 days."""
+        sub = self.gw.subscriptions[sub_id]
+        item = sub["items"]["data"][0]
+        item["current_period_start"] = item["current_period_end"]
+        item["current_period_end"] += 30 * 86400
+        sub["latest_invoice"] = latest_invoice
+        return datetime.fromtimestamp(item["current_period_start"], tz=timezone.utc)
+
+    def cycle_invoice(self, host_id, sub_id, invoice_id="in_cycle"):
+        return {"id": invoice_id, "object": "invoice", "customer": f"cus_{host_id}",
+                "billing_reason": "subscription_cycle",
+                "parent": {"subscription_details": {"subscription": sub_id}}}
+
+    def ops_mails(self):
+        return [c for c in self.mail.await_args_list if c.args[0] == "ops@murmi.test"]
+
+    # --- I1 ---
+
+    def test_send_invoice_renewal_resets_while_invoice_still_open(self):
+        host_id = self.signup()
+        r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                             json={"hostId": host_id, "plan": "organisation", "daysUntilDue": 30})
+        self.assertEqual(r.status_code, 200, r.text)
+        accounts.apply_debit(host_id, subscription=3000 * 60)  # month 1 used up
+        self.assertEqual(self.me()["minutesLeft"], 30)  # grace only
+        new_start = self.advance_period("sub_inv_1", {"id": "in_2", "status": "open",
+                                                      "billing_reason": "subscription_cycle"})
+        sub = self.gw.subscriptions["sub_inv_1"]
+        self.assertEqual(self.post_event(event("customer.subscription.updated", sub)).status_code, 200)
+        row = accounts.subscriptions[host_id]
+        self.assertEqual(row.period_start, new_start)
+        self.assertEqual(row.seconds_used, 0)
+        self.assertEqual(self.me()["minutesLeft"], 3000 + 30)
+        # Accounts payable pays on day 25: invoice.paid for the same period resets nothing,
+        # so minutes used in the meantime stay used.
+        accounts.apply_debit(host_id, subscription=240)
+        self.assertEqual(self.post_event(event("invoice.paid", self.cycle_invoice(host_id, "sub_inv_1"))).status_code, 200)
+        self.assertEqual(row.seconds_used, 240)
+        self.assertIs(accounts.subscriptions[host_id], row)
+
+    def test_card_renewal_waits_for_the_paid_invoice(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        accounts.apply_debit(host_id, subscription=170 * 60)
+        new_start = self.advance_period("sub_1", {"id": "in_2", "status": "draft",
+                                                  "billing_reason": "subscription_cycle"})
+        sub = self.gw.subscriptions["sub_1"]
+        self.assertEqual(self.post_event(event("customer.subscription.updated", sub)).status_code, 200)
+        self.assertEqual(accounts.subscriptions[host_id].seconds_used, 170 * 60)  # not paid yet
+        sub["latest_invoice"]["status"] = "paid"
+        self.assertEqual(self.post_event(event("invoice.paid", self.cycle_invoice(host_id, "sub_1"))).status_code, 200)
+        row = accounts.subscriptions[host_id]
+        self.assertEqual((row.seconds_used, row.period_start), (0, new_start))
+        # The late subscription.updated for the same period does not reset again.
+        accounts.apply_debit(host_id, subscription=90)
+        self.assertEqual(self.post_event(event("customer.subscription.updated", sub)).status_code, 200)
+        self.assertEqual(row.seconds_used, 90)
+
+    def test_resync_heals_a_missed_invoice_paid(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        accounts.apply_debit(host_id, subscription=180 * 60)
+        new_start = self.advance_period("sub_1", {"id": "in_2", "status": "paid",
+                                                  "billing_reason": "subscription_cycle"})
+        # invoice.paid never arrives; the /me resync fetches the subscription.
+        asyncio.run(billing.resync(host_id))
+        row = accounts.subscriptions[host_id]
+        self.assertEqual((row.seconds_used, row.period_start), (0, new_start))
+        accounts.apply_debit(host_id, subscription=60)
+        asyncio.run(billing.resync(host_id))
+        self.assertEqual(row.seconds_used, 60)
+
+    def test_paid_update_invoice_does_not_open_a_period(self):
+        host_id = self.signup()
+        self.subscribe("community")
+        accounts.apply_debit(host_id, subscription=600)
+        self.advance_period("sub_1", {"id": "in_u", "status": "paid", "billing_reason": "subscription_update"})
+        asyncio.run(billing.resync(host_id))
+        self.assertEqual(accounts.subscriptions[host_id].seconds_used, 600)
+
+    def test_past_due_renewal_does_not_reset(self):
+        host_id = self.signup()
+        r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                             json={"hostId": host_id, "plan": "organisation", "daysUntilDue": 30})
+        self.assertEqual(r.status_code, 200, r.text)
+        accounts.apply_debit(host_id, subscription=600)
+        self.advance_period("sub_inv_1")
+        self.gw.subscriptions["sub_inv_1"]["status"] = "past_due"
+        asyncio.run(billing.resync(host_id))
+        self.assertEqual(accounts.subscriptions[host_id].seconds_used, 600)
+
+    def test_live_gateway_expands_latest_invoice(self):
+        from backend.app.stripe_gateway import LiveStripeGateway
+
+        client = mock.MagicMock()
+        client.v1.subscriptions.retrieve.return_value = stripe.StripeObject.construct_from({"id": "sub_x"}, "k")
+        LiveStripeGateway("sk_test_x", client=client).retrieve_subscription("sub_x")
+        params = client.v1.subscriptions.retrieve.call_args.kwargs["params"]
+        self.assertIn("latest_invoice", params["expand"])
+        self.assertIn("schedule", params["expand"])
+
+    # --- I2 ---
+
+    def test_invoice_subscription_refuses_existing_card_subscription(self):
+        host_id = self.signup()
+        self.subscribe("organisation")
+        body = {"hostId": host_id, "plan": "organisation", "daysUntilDue": 30}
+        r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN, json=body)
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertEqual(r.json()["detail"], {"code": "existing_subscription", "subscriptionId": "sub_1",
+                                              "planId": "organisation", "status": "active"})
+        self.assertEqual(self.gw.invoice_subscriptions, [])
+        self.assertEqual(self.gw.cancel_calls, [])
+
+        self.mail.reset_mock()
+        r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                             json={**body, "replaceExisting": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.gw.cancel_calls, [("sub_1", True)])
+        row = accounts.subscriptions[host_id]
+        self.assertEqual((row.stripe_subscription_id, row.plan_id, row.status),
+                         ("sub_inv_1", "organisation", "active"))
+        self.assertEqual(len(self.ops_mails()), 1)
+        self.assertIn("sub_1", self.ops_mails()[0].args[2])
+        # Stripe's deletion event for the old subscription leaves the new one alone.
+        self.gw.subscriptions["sub_1"]["status"] = "canceled"
+        old = self.gw.subscriptions["sub_1"]
+        self.assertEqual(self.post_event(event("customer.subscription.deleted", old)).status_code, 200)
+        self.assertEqual((row.stripe_subscription_id, row.status), ("sub_inv_1", "active"))
+        self.assertEqual(self.gw.cancel_calls, [("sub_1", True)])
+        # Running it again would stack a second invoice subscription: refused.
+        r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN, json=body)
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(len(self.gw.invoice_subscriptions), 1)
+
+    def test_set_partner_refuses_live_card_subscription(self):
+        host_id = self.signup()
+        self.subscribe("pro")
+        body = {"hostId": host_id, "minutesPerMonth": 6000, "byok": False}
+        r = self.client.post("/api/admin/partner", headers=ADMIN, json=body)
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertEqual(r.json()["detail"]["subscriptionId"], "sub_1")
+        self.assertEqual(accounts.subscriptions[host_id].plan_id, "pro")
+        self.assertIsNone(accounts.get(host_id).custom_allowance_minutes)
+
+        r = self.client.post("/api/admin/partner", headers=ADMIN, json={**body, "replaceExisting": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.gw.cancel_calls, [("sub_1", True)])
+        row = accounts.subscriptions[host_id]
+        self.assertEqual((row.plan_id, row.status, row.stripe_subscription_id), ("partner", "active", None))
+        self.assertEqual(self.me()["planId"], "partner")
+        # The old subscription's deletion event does not touch the manual Partner row.
+        self.gw.subscriptions["sub_1"]["status"] = "canceled"
+        self.assertEqual(self.post_event(event("customer.subscription.deleted",
+                                               self.gw.subscriptions["sub_1"])).status_code, 200)
+        self.assertEqual((row.plan_id, row.status), ("partner", "active"))
+
+    def test_partner_invoice_path(self):
+        host_id = self.signup()
+        r = self.client.post("/api/admin/partner", headers=ADMIN,
+                             json={"hostId": host_id, "minutesPerMonth": 6000, "byok": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        # The runbook's order: Partner plan first, then invoice billing for it.
+        r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                             json={"hostId": host_id, "plan": "partner", "daysUntilDue": 30})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["subscriptionId"], "sub_inv_1")
+        self.assertEqual(self.gw.invoice_subscriptions[0]["price_id"], "price_murmi_organisation_monthly")
+        self.assertEqual(self.gw.invoice_subscriptions[0]["metadata"]["plan"], "partner")
+        self.assertEqual(self.gw.cancel_calls, [])
+        row = accounts.subscriptions[host_id]
+        self.assertEqual((row.plan_id, row.status, row.stripe_subscription_id),
+                         ("partner", "active", "sub_inv_1"))
+        self.assertEqual(accounts.get(host_id).custom_allowance_minutes, 6000)
+        me = self.me()
+        self.assertEqual(me["planId"], "partner")
+        self.assertEqual(me["minutesLeft"] - me["trialMinutesLeft"], 6000)
+        # Adjusting the allowance of an invoice-billed Partner is not a conflict.
+        r = self.client.post("/api/admin/partner", headers=ADMIN,
+                             json={"hostId": host_id, "minutesPerMonth": 8000, "byok": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((row.plan_id, row.stripe_subscription_id), ("partner", "sub_inv_1"))
+        # A renewal resets the Partner allowance (roll_partner_periods skips Stripe rows).
+        accounts.apply_debit(host_id, subscription=8000 * 60)
+        self.advance_period("sub_inv_1")
+        asyncio.run(billing.resync(host_id))
+        self.assertEqual((row.plan_id, row.seconds_used), ("partner", 0))
+        # A second invoice subscription for the same Partner is refused.
+        r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                             json={"hostId": host_id, "plan": "partner", "daysUntilDue": 30})
+        self.assertEqual(r.status_code, 409)
+
+        # A fresh host billed as Partner gets the Organisation allowance by default.
+        other = TestClient(app)
+        other_id = self.signup("two@example.com", client=other)
+        r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                             json={"hostId": other_id, "plan": "partner", "daysUntilDue": 14})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(accounts.subscriptions[other_id].plan_id, "partner")
+        self.assertEqual(accounts.get(other_id).custom_allowance_minutes, 3000)
+
+    def test_manual_partner_is_not_overwritten_by_checkout(self):
+        host_id = self.signup()
+        r = self.client.post("/api/admin/partner", headers=ADMIN,
+                             json={"hostId": host_id, "minutesPerMonth": 6000, "byok": False})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(billing.has_open_subscription(host_id))
+        r = self.checkout("pro")
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.json()["detail"]["code"], "existing_subscription")
+        # A Checkout subscription that still lands (opened before) is cancelled as a duplicate.
+        row = accounts.subscriptions[host_id]
+        stray = make_sub("sub_stray", f"cus_{host_id}", "murmi_pro_monthly")
+        self.gw.subscriptions["sub_stray"] = stray
+        asyncio.run(billing.apply_stripe_state(host_id, stray, datetime.now(timezone.utc)))
+        self.assertEqual((row.plan_id, row.stripe_subscription_id), ("partner", None))
+        self.assertEqual(self.gw.cancel_calls, [("sub_stray", True)])
+        # Event Pass checkout stays available.
+        self.assertEqual(self.checkout("event_pass").status_code, 200)
+
+
 if __name__ == "__main__":
     unittest.main()

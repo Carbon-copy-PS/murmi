@@ -396,7 +396,12 @@ async def billing_checkout(body: CheckoutRequest, request: Request):
     now = datetime.now(timezone.utc)
     subscription_mode = plan.id in billing.SUBSCRIPTION_PLANS
     try:
-        if subscription_mode and billing.has_open_subscription(host_id) and host.stripe_customer_id:
+        if subscription_mode and billing.has_open_subscription(host_id):
+            row = accounts.subscriptions.get(host_id)
+            if not (row and row.stripe_subscription_id and host.stripe_customer_id):
+                # A manual Partner row: nothing to manage in the portal; a Checkout
+                # subscription must not overwrite it.
+                raise HTTPException(status_code=409, detail={"code": "existing_subscription"})
             portal_url = await billing._call(
                 gateway.create_portal, host.stripe_customer_id, base + return_to
             )
@@ -628,12 +633,14 @@ class InvoiceSubscriptionRequest(BaseModel):
     hostId: str = ""
     plan: str = ""
     daysUntilDue: int = 30
+    replaceExisting: bool = False
 
 
 class PartnerRequest(BaseModel):
     hostId: str = ""
     minutesPerMonth: int = 0
     byok: bool = False
+    replaceExisting: bool = False
 
 
 @admin_router.get("/nonprofit")
@@ -672,8 +679,11 @@ async def admin_invoice_subscription(body: InvoiceSubscriptionRequest):
         raise HTTPException(status_code=404, detail={"code": "host_not_found"})
     try:
         return await billing.create_invoice_subscription(
-            body.hostId, body.plan, body.daysUntilDue, datetime.now(timezone.utc)
+            body.hostId, body.plan, body.daysUntilDue, datetime.now(timezone.utc),
+            replace_existing=body.replaceExisting,
         )
+    except billing.ExistingSubscription as exc:
+        raise HTTPException(status_code=409, detail=exc.payload()) from exc
     except Exception as exc:
         raise _provider_error(exc) from exc
 
@@ -701,7 +711,13 @@ async def admin_partner(body: PartnerRequest):
         raise HTTPException(status_code=400, detail={"code": "invalid_request"})
     if accounts.get(body.hostId) is None:
         raise HTTPException(status_code=404, detail={"code": "host_not_found"})
-    await billing.set_partner(body.hostId, body.minutesPerMonth, body.byok, datetime.now(timezone.utc))
+    try:
+        await billing.set_partner(body.hostId, body.minutesPerMonth, body.byok, datetime.now(timezone.utc),
+                                  replace_existing=body.replaceExisting)
+    except billing.ExistingSubscription as exc:
+        raise HTTPException(status_code=409, detail=exc.payload()) from exc
+    except Exception as exc:
+        raise _provider_error(exc) from exc
     return {"hostId": body.hostId, "planId": "partner", "minutesPerMonth": body.minutesPerMonth,
             "byok": body.byok}
 

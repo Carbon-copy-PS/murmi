@@ -253,7 +253,9 @@ class LiveStripeGateway:
         return _plain(self.client.v1.checkout.sessions.retrieve(cs_id))
 
     def retrieve_subscription(self, sub_id: str) -> dict:
-        return _plain(self.client.v1.subscriptions.retrieve(sub_id, params={"expand": ["schedule"]}))
+        # latest_invoice: a card renewal opens the new allowance period once it is paid.
+        return _plain(self.client.v1.subscriptions.retrieve(
+            sub_id, params={"expand": ["schedule", "latest_invoice"]}))
 
     def retrieve_charge(self, charge_id: str) -> dict:
         return _plain(self.client.v1.charges.retrieve(charge_id))

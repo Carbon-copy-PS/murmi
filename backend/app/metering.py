@@ -6,7 +6,7 @@ live in `AccountDirectory` (in memory, single worker); the ledger only applies d
 to them and flushes them, with `usage_events` rows, to Postgres every 15 s and on stop.
 
 Held in memory only (reset on restart, accepted): the UTC-day spend estimate, per-account
-daily seconds, the 1 h alert window and the alert de-duplication.
+daily raw audio seconds, the 1 h alert window and the alert de-duplication.
 """
 
 from __future__ import annotations
@@ -37,6 +37,14 @@ WARN_FRACTION = 0.8
 ACCOUNT_ALERT_FRACTION = 0.5
 ACCOUNT_ALERT_WINDOW = timedelta(hours=1)
 _EPSILON = 1e-6
+
+# The per-account daily cap is a runaway backstop, not a limit on paid use: it scales
+# with the plan's parallel rooms (ACCOUNT_DAILY_MINUTES_CAP per stream slot) and counts
+# raw audio seconds (provider cost), not billed (Enhanced-multiplied) seconds. At the
+# cap new recordings are refused; live ones keep running (still bounded by the
+# allowance and grace) until LIVE_STREAM_CAP_FACTOR x the cap.
+LIVE_STREAM_CAP_FACTOR = 2.0
+_MAX_CAP_SLOTS = 50
 
 SYNTHESIS_MIN_INTERVAL_SECONDS = 30
 SYNTHESIS_MAX_PER_SESSION = 30
@@ -201,11 +209,11 @@ class Ledger:
         day = self._day(now)
         if self._spend_chf(day.spend_raw_seconds) >= _env_float("DAILY_AI_SPEND_HARD_LIMIT_CHF", 200):
             return "global_spend_limit"
-        if day.host_seconds.get(host_id, 0) >= _env_float("ACCOUNT_DAILY_MINUTES_CAP", 600) * 60:
-            return "daily_cap"
         source = source or "plan"
         pass_id = self._pass_id(source)
         ent = entitlements_for(state, now, session_source=source)
+        if day.host_seconds.get(host_id, 0) >= self.daily_cap_seconds(state, now, ent):
+            return "daily_cap"
         if sum(self._balance(state, ent, pass_id, now)) <= 0:
             return "allowance_exhausted"  # new recordings never start in grace
         if self.active_streams(host_id) >= ent.max_concurrent_streams:
@@ -220,6 +228,16 @@ class Ledger:
             last_frame_at=now,
         )
         return None
+
+    @staticmethod
+    def daily_cap_seconds(state: AccountState, now: datetime, ent=None) -> float:
+        """ACCOUNT_DAILY_MINUTES_CAP per parallel room the account (or this session) may
+        run: 600 min for one-room plans, 6000 min for Organisation and Partner by default."""
+        slots = entitlements_for(state, now).max_concurrent_streams
+        if ent is not None:
+            slots = max(slots, ent.max_concurrent_streams)
+        slots = min(max(1, int(slots)), _MAX_CAP_SLOTS)
+        return _env_float("ACCOUNT_DAILY_MINUTES_CAP", 600) * 60 * slots
 
     def end_stream(self, stream_id: str) -> None:
         stream = self._streams.pop(stream_id, None)
@@ -274,9 +292,11 @@ class Ledger:
         state = self.accounts.state(stream.host_id, now)
         if state is None or not state.email_verified:
             return DebitResult("blocked", 0, 0)
-        cap_seconds = _env_float("ACCOUNT_DAILY_MINUTES_CAP", 600) * 60
-        if self._day(now).host_seconds.get(stream.host_id, 0) >= cap_seconds:
-            # Backstop for runaway streams. Paused for good: a new UTC day does not revive it.
+        ent = entitlements_for(state, now, session_source=stream.source)
+        cap_seconds = self.daily_cap_seconds(state, now, ent)
+        if self._day(now).host_seconds.get(stream.host_id, 0) >= cap_seconds * LIVE_STREAM_CAP_FACTOR:
+            # Backstop for runaway streams (far past the cap that refuses new recordings).
+            # Paused for good: a new UTC day does not revive it.
             stream.paused = True
             stream.pause_reason = "daily_cap"
             return DebitResult("paused", 0, 0, "daily_cap")
@@ -286,7 +306,6 @@ class Ledger:
         whole = int(stream.carry + _EPSILON)
         stream.carry = max(0.0, stream.carry - whole)
 
-        ent = entitlements_for(state, now, session_source=stream.source)
         split = self._split_debit(stream.host_id, state, ent, stream.pass_id, whole, now)
         for source, seconds in split.taken:
             if seconds:
@@ -305,7 +324,7 @@ class Ledger:
         balance_after, grace_after = split.balance_after, split.grace_after
 
         # A frame that pauses the stream is not forwarded, so it costs nothing upstream.
-        self._count_usage(stream.host_id, whole - overflow, 0.0 if status == "paused" else raw, now)
+        self._count_usage(stream.host_id, 0.0 if status == "paused" else raw, now)
         return DebitResult(status, max(0, balance_after), max(0, grace_after))
 
     def _split_debit(
@@ -381,11 +400,13 @@ class Ledger:
 
     # --- hard caps and alerts ----------------------------------------------------
 
-    def _count_usage(self, host_id: str, billed: int, raw: float, now: datetime) -> None:
+    def _count_usage(self, host_id: str, raw: float, now: datetime) -> None:
+        """Day counters for the hard caps and alerts, in raw (forwarded) audio seconds:
+        Enhanced quality bills more discussion time but costs no more upstream."""
         day = self._day(now)
         spend_before = self._spend_chf(day.spend_raw_seconds)
         day.spend_raw_seconds += raw
-        day.host_seconds[host_id] = day.host_seconds.get(host_id, 0) + billed
+        day.host_seconds[host_id] = day.host_seconds.get(host_id, 0) + raw
         spend_after = self._spend_chf(day.spend_raw_seconds)
         alert_at = _env_float("DAILY_AI_SPEND_ALERT_CHF", 50)
         if spend_before < alert_at <= spend_after:
@@ -401,11 +422,13 @@ class Ledger:
         window = self._recent.setdefault(host_id, deque())
         minute = now.replace(second=0, microsecond=0)
         if window and window[-1][0] == minute:
-            window[-1][1] += billed
+            window[-1][1] += raw
         else:
-            window.append([minute, billed])
+            window.append([minute, raw])
         while window and window[0][0] <= now - ACCOUNT_ALERT_WINDOW:
             window.popleft()
+        # The fast-use alert stays on the unscaled per-room cap, so ops still hear about
+        # a multi-room event even though the cap itself scales with the plan.
         cap_seconds = _env_float("ACCOUNT_DAILY_MINUTES_CAP", 600) * 60
         last_hour = sum(item[1] for item in window)
         if cap_seconds > 0 and last_hour > cap_seconds * ACCOUNT_ALERT_FRACTION:
