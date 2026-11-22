@@ -312,6 +312,24 @@ def _set_term(row: Subscription, start: Optional[datetime], end: Optional[dateti
         row.term_start = row.term_end = None
 
 
+def _same_term(row: Subscription, start: datetime, end: datetime) -> bool:
+    return _utc(row.term_start) == _utc(start) and _utc(row.term_end) == _utc(end)
+
+
+def _term_paid(sub: dict, status: str, paid_invoice: Optional[dict]) -> bool:
+    """Is the subscription's current term paid for? Its latest invoice (the renewal or
+    the switch invoice) must be paid, with no pending update. Invoice billing follows the
+    same rule as `_renewal_settled` (the term opens within the payment terms)."""
+    if status not in ("active", "trialing") or sub.get("pending_update"):
+        return False
+    if sub.get("collection_method") == "send_invoice":
+        return True
+    latest = sub.get("latest_invoice")
+    if isinstance(latest, dict) and latest.get("status") == "paid":
+        return True
+    return paid_invoice is not None and as_id(latest) is not None and as_id(paid_invoice) == as_id(latest)
+
+
 def _lapsed(sub: Subscription, now: datetime) -> bool:
     since = _utc(sub.past_due_since)
     return since is not None and now - since >= timedelta(days=PAST_DUE_GRACE_DAYS)
@@ -362,11 +380,13 @@ async def apply_stripe_state(
     pending = pending_plan.id if pending_plan is not None and pending_plan.id != plan.id else None
     loser: Optional[str] = None
     period_reset = False
+    same_subscription = False
 
     # --- read-decide-mutate: no await until the persist below ---
     live = accounts.subscriptions.get(host_id)
     before = _snapshot(host_id, now)
     if live is not None and live.stripe_subscription_id == stripe_id:
+        same_subscription = True
         if clear_past_due:
             live.past_due_since = None
         if status == "active" and live.status == "past_due" and _lapsed(live, now):
@@ -434,7 +454,16 @@ async def apply_stripe_state(
                 past_due_since=past_due_since, pending_plan_id=pending,
             )
     if row is not None:
-        if start and end:
+        if start and end and (
+            not same_subscription
+            or period_reset
+            or _same_term(row, start, end)
+            or not is_long_term(start, end)
+            or _term_paid(sub, status, paid_invoice)
+        ):
+            # A new yearly term (renewal or Portal switch) is recorded only once it is
+            # paid, the same gate as a monthly renewal: until then the hourly roll
+            # keeps working inside the old term and never opens unpaid allowance.
             _set_term(row, start, end)
         await _persist_sub(row)
     if loser:
@@ -1334,9 +1363,14 @@ async def roll_yearly_windows(now: datetime) -> int:
             continue
         if row.status not in ("active", "trialing") or now >= _utc(row.term_end):
             continue
+        current_end = _utc(row.period_end)
+        if current_end is not None and now < current_end:
+            continue  # the current window (possibly the pre-switch month) is still open
         start, end = allowance_window(row.term_start, row.term_end, now)
-        current = _utc(row.period_start)
-        if start is None or (current is not None and start <= current):
+        # Never open a window that began before the current one ended: after a Portal
+        # monthly -> yearly switch, usage carries over until the first full window of
+        # the new term (no extra allowance for the overlap).
+        if start is None or (current_end is not None and start < current_end):
             continue
         ledger.reset_period(host_id, start, end)
         await _persist_sub(row)
@@ -1346,6 +1380,8 @@ async def roll_yearly_windows(now: datetime) -> int:
 
 
 async def run_programme_tasks(now: datetime) -> None:
-    await run_nonprofit_reminders(now)
-    await roll_partner_periods(now)
-    await roll_yearly_windows(now)
+    for task in (run_nonprofit_reminders, roll_partner_periods, roll_yearly_windows):
+        try:  # one failing task must not delay the others (monthly resets)
+            await task(now)
+        except Exception:
+            _log.exception("Programme task %s failed", task.__name__)

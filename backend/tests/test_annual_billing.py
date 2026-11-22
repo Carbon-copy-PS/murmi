@@ -12,7 +12,7 @@ from unittest import mock
 from backend.app import billing
 from backend.app.accounts import accounts
 from backend.app.plans import PLANS, lookup_key_for, plan_for_lookup_key
-from backend.tests.test_stripe_billing import BASE, StripeBillingBase, make_sub
+from backend.tests.test_stripe_billing import BASE, StripeBillingBase, event, make_sub
 
 YEAR = timedelta(days=365)
 
@@ -226,22 +226,85 @@ class AnnualCheckoutTests(StripeBillingBase):
         monthly_end = start + timedelta(days=30)
         self.assertEqual(billing.allowance_window(start, monthly_end, start), (start, monthly_end))
 
-    def test_monthly_to_yearly_switch_in_portal_keeps_the_plan(self):
+    def _invoice_paid(self, host_id, sub_id, invoice_id, reason):
+        invoice = {
+            "id": invoice_id, "object": "invoice", "customer": f"cus_{host_id}",
+            "billing_reason": reason, "status": "paid",
+            "parent": {"type": "subscription_details",
+                       "subscription_details": {"subscription": sub_id}},
+        }
+        self.assertEqual(self.post_event(event("invoice.paid", invoice)).status_code, 200)
+
+    def test_yearly_renewal_waits_for_the_paid_invoice(self):
+        """I1: a renewed yearly term on an open (unpaid) invoice opens no allowance, by
+        Stripe update or by the hourly roll; invoice.paid then resets exactly once."""
         host_id = self.signup()
-        self.subscribe("pro")
+        start = (datetime.now(timezone.utc) - YEAR + timedelta(days=1)).replace(microsecond=0)
+        self.subscribe_yearly("organisation", start=start)
         row = accounts.subscriptions[host_id]
+        old_end = start + YEAR
+        # The account is in the last window of the old term and has used most of it.
+        self.assertEqual(row.period_start, billing.add_months(start, 11))
+        self.assertEqual(row.period_end, old_end)
+        row.seconds_used = 42000
+        # Renewal: Stripe reports the new term while the renewal invoice is still open.
+        renewed = make_sub("sub_y", f"cus_{host_id}", "murmi_organisation_yearly",
+                           start=old_end, end=old_end + YEAR)
+        renewed["latest_invoice"] = {"id": "in_renew", "status": "open",
+                                     "billing_reason": "subscription_cycle"}
+        self.gw.subscriptions["sub_y"] = renewed
+        after = old_end + timedelta(hours=2)
+        asyncio.run(billing.apply_stripe_state(host_id, renewed, after))
+        self.assertEqual(row.seconds_used, 42000)
+        self.assertEqual(row.term_end, old_end)  # the unpaid term is not recorded
+        for hours in (3, 30, 24 * 6):
+            self.assertEqual(asyncio.run(billing.roll_yearly_windows(old_end + timedelta(hours=hours))), 0)
+        self.assertEqual(row.seconds_used, 42000)
+        # Paid: the first window of the new term opens once.
+        renewed["latest_invoice"] = {"id": "in_renew", "status": "paid",
+                                     "billing_reason": "subscription_cycle"}
+        self._invoice_paid(host_id, "sub_y", "in_renew", "subscription_cycle")
+        self.assertEqual(row.seconds_used, 0)
+        self.assertEqual(row.period_start, old_end)
+        self.assertEqual(row.term_end, old_end + YEAR)
+        row.seconds_used = 60
+        self._invoice_paid(host_id, "sub_y", "in_renew", "subscription_cycle")  # replay
+        asyncio.run(billing.apply_stripe_state(host_id, renewed, after))
+        self.assertEqual(asyncio.run(billing.roll_yearly_windows(after + timedelta(hours=1))), 0)
+        self.assertEqual(row.seconds_used, 60)
+
+    def test_monthly_to_yearly_switch_carries_usage_until_the_old_window_ends(self):
+        """I2: a paid Portal switch keeps usage until the old month is over and the new
+        term's first full window starts; the roll runs after the switch."""
+        host_id = self.signup()
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=10)
+        self.subscribe("pro", start=start, end=start + timedelta(days=30))
+        row = accounts.subscriptions[host_id]
+        old_end = row.period_end
         row.seconds_used = 600
-        now = datetime.now(timezone.utc)
-        sub = make_sub("sub_1", accounts.get(host_id).stripe_customer_id, "murmi_pro_yearly",
-                       start=now, end=now + YEAR)
+        switch = start + timedelta(days=10)
+        sub = make_sub("sub_1", f"cus_{host_id}", "murmi_pro_yearly", start=switch, end=switch + YEAR)
+        sub["latest_invoice"] = {"id": "in_switch", "status": "paid", "billing_reason": "subscription_update"}
         self.gw.subscriptions["sub_1"] = sub
-        asyncio.run(billing.apply_stripe_state(host_id, sub, now))
+        asyncio.run(billing.apply_stripe_state(host_id, sub, switch))
         self.assertEqual(row.plan_id, "pro")
-        self.assertEqual(row.seconds_used, 600)  # a proration invoice opens no new allowance
-        self.assertIsNotNone(row.term_end)
+        self.assertEqual(row.seconds_used, 600)  # a proration invoice opens no allowance
+        self.assertEqual(row.term_start, switch)
         self.assertEqual(self.me()["billingInterval"], "yearly")
+        # Still inside the old month, and after it while the new term's first window
+        # (which began before the old month ended) runs: usage carries over.
+        for moment in (switch + timedelta(hours=2), old_end + timedelta(hours=1),
+                       billing.add_months(switch, 1) - timedelta(hours=1)):
+            self.assertEqual(asyncio.run(billing.roll_yearly_windows(moment)), 0, moment)
+            self.assertEqual(row.seconds_used, 600)
+        # The first full window of the new term: a fresh monthly allowance, once.
+        first_full = billing.add_months(switch, 1) + timedelta(minutes=1)
+        self.assertEqual(asyncio.run(billing.roll_yearly_windows(first_full)), 1)
+        self.assertEqual(row.seconds_used, 0)
+        self.assertEqual(row.period_start, billing.add_months(switch, 1))
+        self.assertEqual(asyncio.run(billing.roll_yearly_windows(first_full)), 0)
         # yearly -> monthly at the term end clears the term
-        renewal = now + YEAR
+        renewal = switch + YEAR
         monthly = make_sub("sub_1", sub["customer"], "murmi_pro_monthly", start=renewal,
                            end=renewal + timedelta(days=30))
         monthly["latest_invoice"] = {"status": "paid", "billing_reason": "subscription_cycle"}
@@ -249,6 +312,29 @@ class AnnualCheckoutTests(StripeBillingBase):
         self.assertIsNone(row.term_end)
         self.assertEqual(row.seconds_used, 0)
         self.assertEqual(row.plan_id, "pro")
+
+    def test_unpaid_switch_to_yearly_never_resets(self):
+        """I2: Community monthly -> Pro yearly with the upgrade invoice unpaid keeps the
+        plan and the usage, and records no yearly term for the roll to act on."""
+        host_id = self.signup()
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=10)
+        self.subscribe("community", start=start, end=start + timedelta(days=30))
+        row = accounts.subscriptions[host_id]
+        row.seconds_used = 170 * 60
+        switch = start + timedelta(days=10)
+        for pending in (True, False):
+            sub = make_sub("sub_1", f"cus_{host_id}", "murmi_pro_yearly", start=switch, end=switch + YEAR)
+            sub["latest_invoice"] = {"id": "in_up", "status": "open", "billing_reason": "subscription_update"}
+            if pending:
+                sub["pending_update"] = {"subscription_items": []}
+            self.gw.subscriptions["sub_1"] = sub
+            asyncio.run(billing.apply_stripe_state(host_id, sub, switch))
+            self.assertIsNone(row.term_end)
+            for days in (1, 25, 45, 80):
+                self.assertEqual(asyncio.run(billing.roll_yearly_windows(switch + timedelta(days=days))), 0)
+            self.assertEqual(row.seconds_used, 170 * 60)
+            if pending:
+                self.assertEqual(row.plan_id, "community")  # the upgrade is not paid yet
 
 
 if __name__ == "__main__":
