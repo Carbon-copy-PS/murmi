@@ -114,7 +114,10 @@ def entitlements_for(
     if session_source and session_source.startswith("pass:"):
         pass_id = session_source[len("pass:"):]
         chosen = next((p for p in state.passes if p.id == pass_id), None)
-        if chosen is not None and _pass_left(chosen, now) > 0:
+        # A pass session keeps the pass's features for good, also once its minutes or
+        # its 30 days are used up: only the AI time stops (pass seconds are then 0 and
+        # the account's plan never funds it). A refunded pass grants nothing.
+        if chosen is not None and not chosen.refunded:
             pass_plan = get_plan("event_pass")
 
     if pass_plan is not None:

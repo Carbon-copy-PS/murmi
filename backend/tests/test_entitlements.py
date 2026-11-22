@@ -115,12 +115,30 @@ class EntitlementsForTests(unittest.TestCase):
         self.assertEqual(ent.subscription_seconds_left, 0)
         self.assertEqual(ent.trial_seconds_left, 0)
 
-    def test_expired_or_refunded_pass_gives_nothing(self):
-        for p in (valid_pass(expires_at=NOW - timedelta(seconds=1)),
-                  valid_pass(refunded=True), valid_pass(seconds_used=10800)):
-            ent = entitlements_for(state(passes=(p,)), NOW, session_source="pass:p1")
+    def test_refunded_pass_gives_nothing(self):
+        ent = entitlements_for(state(passes=(valid_pass(refunded=True),)), NOW, session_source="pass:p1")
+        self.assertEqual(ent.pass_seconds_left, 0)
+        self.assertEqual(ent.effective_plan_id, "free")
+
+    def test_spent_or_expired_pass_keeps_features_but_stops_ai_time(self):
+        # #26: the session keeps what the pass grants once its minutes or 30 days are
+        # used up; only AI minutes stop (the account's own plan minutes never fund it).
+        account = dict(plan_id="pro", sub_status="active", seconds_used=0)
+        for p in (valid_pass(expires_at=NOW - timedelta(seconds=1)), valid_pass(seconds_used=10800)):
+            ent = entitlements_for(state(passes=(p,), **account), NOW, session_source="pass:p1")
+            self.assertEqual(ent.effective_plan_id, "event_pass")
+            self.assertTrue(ent.features.cohosts)
+            self.assertEqual(ent.max_cohosts, 4)
+            self.assertIsNone(ent.retention_days)
             self.assertEqual(ent.pass_seconds_left, 0)
-            self.assertEqual(ent.effective_plan_id, "free")
+            self.assertEqual(ent.subscription_seconds_left, 0)
+            self.assertEqual(ent.trial_seconds_left, 0)
+        # Same on a Free account: features stay, no minutes appear from the trial.
+        spent = valid_pass(seconds_used=10800)
+        ent = entitlements_for(state(passes=(spent,)), NOW, session_source="pass:p1")
+        self.assertEqual(ent.effective_plan_id, "event_pass")
+        self.assertTrue(ent.features.cohosts)
+        self.assertEqual(ent.trial_seconds_left, 0)
 
     def test_unused_time_does_not_roll_over(self):
         new_period = state(plan_id="pro", sub_status="active", seconds_used=0)
