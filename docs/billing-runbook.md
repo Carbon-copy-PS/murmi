@@ -15,6 +15,9 @@ Operational notes for Murmi's Stripe billing. Everything here is done by an oper
 | `SMTP_HOST` (+ `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) | Transactional mail. Empty means mails (including verification and password-reset links) are printed to stdout: dev only. |
 | `HOST_AUTH_SECRET` | Signs login cookies. Must be a long random value; `change-me`, empty and the built-in dev secret are refused on a public deployment. |
 | `ACCOUNT_DAILY_MINUTES_CAP` | Runaway backstop, per parallel room the plan allows (default 600: 600 min/day for one-room plans, 6000 for Organisation and Partner). Counts raw audio minutes, so Enhanced does not count double. At the cap new recordings are refused; live ones continue (still bounded by the allowance and grace) until twice the cap. Ops get a mail when one account uses more than half of the per-room value within an hour. |
+| `ANNUAL_BILLING_ENABLED` | `true` shows the monthly/yearly toggle on the pricing page and lets Checkout sell the yearly prices (CHF 119 / 389 / 1489, about 17 % off). Run `stripe_setup --annual` on that Stripe account first. A yearly term still resets the allowance every calendar month from its start; unused time does not roll over. |
+| `DPA_URL` | Link to the data processing agreement, shown in the pricing FAQ and on the Organisation and Partner dashboard. Empty hides the link. |
+| `SUPPORT_PRIORITY_EMAIL` | Priority support address shown to Organisation and Partner organisers on the dashboard. Empty hides it. |
 | `BILLING_ALLOW_INSECURE_DEV` | `1` lets a non-local test deployment start without Turnstile, SMTP, the webhook secret or `PUBLIC_BASE_URL` (warnings only). It never waives `HOST_AUTH_SECRET` and never applies with a live Stripe key. |
 
 ## Production launch
@@ -32,11 +35,30 @@ Go-live checklist (each one is checked at startup):
 Also before launch (not checked by startup):
 
 - Create the production webhook endpoint `https://<domain>/api/stripe/webhook` in the live Dashboard with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
-- Run `stripe_setup --live` once, set a long random `ADMIN_TOKEN` and `OPS_ALERT_EMAIL`.
+- Run `stripe_setup --live` once (add `--annual` when yearly billing is sold), set a long random `ADMIN_TOKEN` and `OPS_ALERT_EMAIL`.
+- Set `DPA_URL` (the published data processing agreement) and `SUPPORT_PRIORITY_EMAIL` (the priority support inbox); both are promised to Organisation customers.
+- Enable express payment methods in the live Dashboard (see below).
+
+### Express payment methods (Dashboard settings)
+
+Checkout sets no `payment_method_types`, so the methods enabled in the Dashboard apply (dynamic payment methods). In the live Dashboard, under Settings > Payments > Payment methods (for the Checkout configuration):
+
+- **Cards**: on.
+- **Apple Pay**: on. Stripe-hosted Checkout needs no domain verification for it.
+- **Google Pay**: on.
+- **Link**: on.
+- **TWINT**: turn on if the account offers it for CHF (Swiss account, CHF). TWINT is a one-off payment method: it is offered for the Event Pass, not for recurring subscriptions, so subscription Checkouts still show cards and wallets.
+- Stripe hides methods that do not fit a given Checkout (currency, one-time vs subscription) automatically.
+
+Check the result with a test Checkout in each mode (subscription and one-time) on a phone and a desktop browser: the wallets appear only on supported devices and browsers.
+
+**Adaptive Pricing is disabled in code.** Checkout Sessions are created with `adaptive_pricing.enabled=false` (`stripe_gateway.py`), so every customer pays in CHF; the Dashboard Adaptive Pricing setting does not change that. Do not re-enable it per session: Murmi's prices, allowances and invoices assume CHF.
 
 ## Stripe catalogue: `stripe_setup`
 
 Creates (or verifies) products, prices, the `murmi_nonprofit_50` coupon (50 %, 12 months) and the customer portal configuration. It is idempotent and never prints keys.
+
+`--annual` also creates the yearly prices (`murmi_<plan>_yearly`, amounts from `plans.py`). The portal configuration then lists each plan's monthly and yearly price: switching to a higher amount or to yearly is prorated at once; downgrades and yearly to monthly happen at the period end. A later run without `--annual` keeps existing yearly prices in the portal. Both price ids of a plan resolve to the same plan and entitlements.
 
 ```
 cd backend && .venv/bin/python -m scripts.stripe_setup [--annual] [--live]
@@ -46,11 +68,13 @@ It refuses a live key unless `--live` is passed. Prices are immutable in Stripe:
 
 ## Local development: `stripe listen`
 
-Forward webhooks to the dev backend and copy the printed signing secret into `.env` as `STRIPE_WEBHOOK_SECRET`:
+Forward webhooks to the dev backend and copy the printed signing secret into `.env` as `STRIPE_WEBHOOK_SECRET`. Always pass the Murmi sandbox key with `--api-key`: the Stripe CLI may be logged into a different account (`stripe login` is per machine), and then it forwards that account's events with a different signing secret, so every webhook is answered 400.
 
 ```
-stripe listen --forward-to localhost:8000/api/stripe/webhook
+stripe listen --api-key "$STRIPE_SECRET_KEY" --forward-to localhost:8000/api/stripe/webhook
 ```
+
+Use the same `--api-key` for `stripe trigger ...`. Load the key into the shell from `.env` without echoing it (for example `set -a; . ./.env; set +a`).
 
 Restart the backend after changing `.env`. Trigger test events with `stripe trigger invoice.paid` or by completing a test Checkout (card `4242 4242 4242 4242`). Events are deduplicated by id, so replaying is safe.
 
@@ -129,4 +153,4 @@ Each session gets `expires_at` from the owner's plan at creation (Free 48 h, Com
 
 `backend/tests/test_billing_scenarios.py` walks the seven end-to-end stories (trial abuse, upgrade mid-session, cancel at period end, failed payment grace, limit-grace-pause-upgrade, return after checkout, participants never see billing) with a fake Stripe gateway and a frozen clock. Run it with the rest: `backend/.venv/bin/python -m unittest discover -s backend/tests -t .`.
 
-Before going live, repeat against the Stripe sandbox with `stripe listen` running: card `4242 4242 4242 4242` succeeds, `4000 0000 0000 9995` declines (Checkout shows the error, the account stays unchanged), `4000 0025 0000 3155` asks for 3-D Secure, then use the portal to upgrade, downgrade, cancel and change the payment method, run `stripe trigger invoice.payment_failed`, and buy and refund an Event Pass from the Dashboard. The webhook secret printed by `stripe listen` must be the one in `STRIPE_WEBHOOK_SECRET`, otherwise every event is answered 400.
+Before going live, repeat against the Stripe sandbox with `stripe listen --api-key ...` running: card `4242 4242 4242 4242` succeeds, `4000 0000 0000 9995` declines (Checkout shows the error, the account stays unchanged), `4000 0025 0000 3155` asks for 3-D Secure, then use the portal to upgrade, downgrade, cancel and change the payment method, run `stripe trigger invoice.payment_failed`, and buy and refund an Event Pass from the Dashboard. The webhook secret printed by `stripe listen` must be the one in `STRIPE_WEBHOOK_SECRET`, otherwise every event is answered 400.
