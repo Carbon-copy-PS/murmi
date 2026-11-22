@@ -1174,6 +1174,7 @@ async def _create_invoice_subscription(host, gateway, plan_id: str, days_until_d
     sub = await _call(
         gateway.create_invoice_subscription, customer, price_id, days_until_due,
         {"host_id": host.id, "billing": "invoice", "plan": plan_id},
+        coupon=nonprofit_coupon_for(host, plan_id, now),
     )
     row = accounts.subscriptions.get(host.id)
     if plan_id == "partner" and _is_manual_partner(row):

@@ -147,9 +147,10 @@ class FakeStripeGateway:
         self.cancelled.append(sub_id)
         self.cancel_calls.append((sub_id, prorate))
 
-    def create_invoice_subscription(self, customer, price_id, days_until_due, metadata):
+    def create_invoice_subscription(self, customer, price_id, days_until_due, metadata, coupon=None):
         self.invoice_subscriptions.append(dict(customer=customer, price_id=price_id,
-                                               days_until_due=days_until_due, metadata=metadata))
+                                               days_until_due=days_until_due, metadata=metadata,
+                                               coupon=coupon))
         sub_id = f"sub_inv_{len(self.invoice_subscriptions)}"
         lookup = price_id[len("price_"):]
         sub = make_sub(sub_id, customer, lookup, host_id=metadata.get("host_id"))
