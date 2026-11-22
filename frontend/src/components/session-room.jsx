@@ -51,6 +51,8 @@ const PLAN_BLOCK_CODES = [
 ]
 // Blocks that more discussion time fixes: the owner gets the upgrade dialog.
 const UPGRADE_CODES = ['ai_paused', 'allowance_exhausted', 'past_due']
+// Abuse backstops, not allowance problems: a neutral notice, never the upgrade dialog.
+const SAFETY_CODES = ['daily_cap', 'global_spend_limit']
 
 function resampleBuffer(buffer, inputRate, outputRate) {
   if (inputRate === outputRate) return buffer
@@ -438,9 +440,18 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           break
         }
         case 'billing_state':
-          setBillingState({ status: msg.status, minutesLeft: msg.minutesLeft, graceSecondsLeft: msg.graceSecondsLeft })
+          setBillingState({
+            status: msg.status,
+            minutesLeft: msg.minutesLeft,
+            graceSecondsLeft: msg.graceSecondsLeft,
+            reason: msg.reason || null,
+          })
           if (msg.status === 'grace') setGraceLeft(Number(msg.graceSecondsLeft || 0))
-          if (msg.status === 'paused') {
+          if (msg.status === 'paused' && SAFETY_CODES.includes(msg.reason)) {
+            // Daily safety limit: resets tomorrow; buying time would not help.
+            setHostPlan((prev) => (prev ? { ...prev, accessBlock: msg.reason } : prev))
+            setLimitNotice(msg.reason)
+          } else if (msg.status === 'paused') {
             setUpgradeReason('paused')
             setHostPlan((prev) => (prev ? { ...prev, accessBlock: 'ai_paused' } : prev))
           }
@@ -1148,7 +1159,10 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   let bannerKind = null
   if (isBillingOwner) {
     if (billingStatus === 'grace' && recording && graceLeft > 0) bannerKind = 'grace'
-    else if (UPGRADE_CODES.includes(hostPlan.accessBlock) || billingStatus === 'paused') bannerKind = upgradeReason ? null : 'paused'
+    else if (
+      UPGRADE_CODES.includes(hostPlan.accessBlock)
+      || (billingStatus === 'paused' && !SAFETY_CODES.includes(billingState?.reason))
+    ) bannerKind = upgradeReason ? null : 'paused'
     else if (
       !warn80Dismissed
       && meterMinutes > 0

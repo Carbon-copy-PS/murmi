@@ -1082,7 +1082,7 @@
       "cancelled": "Paiement annulé. Rien n'a été débité."
     },
     "limits": {
-      "daily_cap": "La limite d'écoute quotidienne de ce compte est atteinte. Le vote continue de fonctionner.",
+      "daily_cap": "Ce compte a atteint la limite de sécurité quotidienne de Murmi : l'écoute est en pause jusqu'à demain, quand la limite se réinitialise. Le vote et les cartes existantes continuent de fonctionner.",
       "email_unverified": "Confirmez votre e-mail pour utiliser les fonctions d'IA.",
       "no_owner": "Les fonctions d'IA ne sont pas disponibles dans cette session.",
       "global_spend_limit": "L'écoute par l'IA est momentanément indisponible. Le vote continue ; réessayez plus tard.",

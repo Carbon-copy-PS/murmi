@@ -355,12 +355,16 @@ async def tell_requester_ai_unavailable(session_id: str, participant_id: str) ->
 
 
 def _billing_state(status: str, result: DebitResult) -> dict:
-    return {
+    payload = {
         "type": "billing_state",
         "status": status,
         "minutesLeft": max(0, result.seconds_left) // 60,
         "graceSecondsLeft": max(0, result.grace_seconds_left),
     }
+    if status == "paused" and result.reason:
+        # e.g. daily_cap: a safety backstop, so the client shows a notice, not an upgrade.
+        payload["reason"] = result.reason
+    return payload
 
 
 async def report_debit(session, stream_id: str, result: DebitResult) -> None:

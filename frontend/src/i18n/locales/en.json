@@ -1082,7 +1082,7 @@
       "cancelled": "Checkout cancelled. Nothing was charged."
     },
     "limits": {
-      "daily_cap": "The daily listening limit for this account is reached. Voting keeps working.",
+      "daily_cap": "This account has reached Murmi's daily safety limit, so listening is paused until tomorrow, when it resets. Voting and existing cards keep working.",
       "email_unverified": "Confirm your email to use AI features.",
       "no_owner": "AI features are not available in this session.",
       "global_spend_limit": "AI listening is briefly unavailable. Voting keeps working; try again later.",

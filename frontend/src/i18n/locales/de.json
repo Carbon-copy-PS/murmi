@@ -1082,7 +1082,7 @@
       "cancelled": "Bezahlvorgang abgebrochen. Es wurde nichts belastet."
     },
     "limits": {
-      "daily_cap": "Das tägliche Zuhör-Limit für dieses Konto ist erreicht. Abstimmen funktioniert weiter.",
+      "daily_cap": "Dieses Konto hat das tägliche Sicherheitslimit von Murmi erreicht. Das Zuhören pausiert bis morgen, dann wird das Limit zurückgesetzt. Abstimmen und bestehende Karten funktionieren weiter.",
       "email_unverified": "Bestätige deine E-Mail-Adresse, um KI-Funktionen zu nutzen.",
       "no_owner": "KI-Funktionen sind in dieser Sitzung nicht verfügbar.",
       "global_spend_limit": "Das Zuhören der KI ist kurz nicht verfügbar. Abstimmen funktioniert weiter; versuche es später erneut.",

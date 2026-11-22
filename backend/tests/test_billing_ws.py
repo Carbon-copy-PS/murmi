@@ -399,6 +399,10 @@ class BillingWebsocketTests(unittest.TestCase):
         self.assertEqual(limits, ["daily_cap"])
         self.assertEqual(len(self.bridge.frames), 3)
         self.assertFalse(sessions.get(session_id).recording)
+        # The owner learns why, so the client shows the daily safety notice instead of
+        # the "discussion time is used up" upgrade dialog.
+        paused = [m for m in seen if m.get("type") == "billing_state" and m.get("status") == "paused"]
+        self.assertEqual([m.get("reason") for m in paused], ["daily_cap"])
 
     def test_handler_crash_frees_the_stream(self):
         host_id, session_id = self._owned_session(seconds_left=600)
