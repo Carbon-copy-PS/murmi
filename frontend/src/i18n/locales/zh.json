@@ -213,6 +213,8 @@
     "json": "JSON",
     "copied": "已複製 ✓",
     "copySummary": "複製摘要",
+    "lockedPdf": "報告 PDF 匯出自 Community 方案起提供。",
+    "lockedData": "CSV、JSON 與投票資料匯出包含於 Pro 與 Organisation 方案。",
     "sessionResults": "場次結果",
     "downloaded": "下載時間",
     "untitled": "未命名場次",

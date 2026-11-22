@@ -724,3 +724,77 @@ class SessionOwnershipTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExportAccessTests(unittest.TestCase):
+    """QA 2b: exports follow the spec's matrix (p3) and participants never get them."""
+
+    setUp = SessionOwnershipTests.setUp
+    _signup = SessionOwnershipTests._signup
+    _add_pass = SessionOwnershipTests._add_pass
+    _join_ws = SessionOwnershipTests._join_ws
+
+    def _access(self, client, session_id, client_id, wants_host):
+        ws, seen = self._join_ws(client, session_id, client_id, wants_host)
+        seen += _drain(ws)
+        found = [m for m in seen if m.get("type") == "export_access"]
+        self.assertTrue(found, [m.get("type") for m in seen])
+        access = dict(found[-1])
+        access.pop("type")
+        return ws, access
+
+    def _room(self, plan_id=None, **create):
+        self._signup(self.client, "owner@example.com", plan_id=plan_id)
+        return self.client.post("/api/sessions", json={"topic": "T", **create}).json()["sessionId"]
+
+    def test_free_host_gets_no_file_exports(self):
+        session_id = self._room(None)
+        _, owner = self._access(self.client, session_id, "tab1", True)
+        self.assertEqual(owner, {"pdf": False, "data": False, "summary": True, "ownerNote": True})
+        _, guest = self._access(TestClient(app), session_id, "guest", False)
+        self.assertEqual(guest, {"pdf": False, "data": False, "summary": False, "ownerNote": False})
+
+    def test_community_gets_pdf_only_and_pro_gets_everything(self):
+        session_id = self._room("community")
+        _, owner = self._access(self.client, session_id, "tab1", True)
+        self.assertEqual((owner["pdf"], owner["data"]), (True, False))
+        accounts.reset()
+        sessions.sessions.clear()
+        session_id = self._room("pro")
+        owner_ws, owner = self._access(self.client, session_id, "tab1", True)
+        self.assertEqual((owner["pdf"], owner["data"]), (True, True))
+        _, guest = self._access(TestClient(app), session_id, "guest", False)
+        self.assertEqual((guest["pdf"], guest["data"], guest["summary"]), (False, False, False))
+
+    def test_cohost_gets_the_session_exports_without_plan_hints(self):
+        session_id = self._room("pro")
+        owner_ws, _ = self._access(self.client, session_id, "tab1", True)
+        guest_client = TestClient(app)
+        guest_ws, seen = self._join_ws(guest_client, session_id, "co", False)
+        guest_pid = seen[-1]["participantId"]
+        owner_ws.send_json({"type": "set_host", "participantId": guest_pid, "host": True})
+        _drain(owner_ws)
+        pushed = [m for m in _drain(guest_ws) if m.get("type") == "export_access"]
+        self.assertEqual(pushed[-1]["pdf"], True)
+        self.assertEqual(pushed[-1]["data"], True)
+        self.assertEqual(pushed[-1]["ownerNote"], False)
+
+    def test_event_pass_session_gets_full_exports_on_a_free_account(self):
+        owner_id = self._signup(self.client, "owner@example.com")
+        self._add_pass(owner_id, "pass1")
+        session_id = self.client.post(
+            "/api/sessions", json={"topic": "T", "usePassId": "pass1"}).json()["sessionId"]
+        _, owner = self._access(self.client, session_id, "tab1", True)
+        self.assertEqual((owner["pdf"], owner["data"]), (True, True))
+        # Still there once the pass is spent (#26).
+        accounts.passes[owner_id][0].seconds_used = 180 * 60
+        _, again = self._access(self.client, session_id, "tab1", True)
+        self.assertEqual((again["pdf"], again["data"]), (True, True))
+
+    def test_billing_off_keeps_exports_for_everyone(self):
+        with mock.patch.dict(os.environ, {"BILLING_MODE": "off"}):
+            session_id = self.client.post("/api/sessions", json={"topic": "T"}).json()["sessionId"]
+            _, host = self._access(self.client, session_id, "tab1", True)
+            _, guest = self._access(TestClient(app), session_id, "guest", False)
+        self.assertEqual(host, {"pdf": True, "data": True, "summary": True, "ownerNote": False})
+        self.assertEqual(guest, host)

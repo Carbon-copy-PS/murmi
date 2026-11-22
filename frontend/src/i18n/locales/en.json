@@ -213,6 +213,8 @@
     "json": "JSON",
     "copied": "Copied ✓",
     "copySummary": "Copy summary",
+    "lockedPdf": "PDF report export is included from the Community plan.",
+    "lockedData": "CSV, JSON and vote exports are included in Pro and Organisation.",
     "sessionResults": "Session Results",
     "downloaded": "Downloaded",
     "untitled": "Untitled session",

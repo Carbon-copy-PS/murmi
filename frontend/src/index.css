@@ -3531,6 +3531,11 @@ html.room-record-view #root {
   flex-wrap: wrap;
 }
 
+.export-locked-note {
+  display: block;
+  margin-top: 0.6rem;
+}
+
 .export-btn {
   flex: 1;
   min-width: 80px;

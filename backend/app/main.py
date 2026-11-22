@@ -334,6 +334,7 @@ async def resume_owner_sessions(host_id: str) -> None:
         if session.ai_paused and session_entitlements(session, now).ai_allowed:
             await set_ai_paused(session.id, False)
         await send_to_billing_owner(session, _plan_payload(session, "plan_status"))
+        await push_export_access(session.id)
 
 
 billing.register_activation_hook(resume_owner_sessions)
@@ -403,6 +404,39 @@ async def stop_for_plan_limit(session_id: str, code: str, participant_id: str | 
     await notify_plan_limit(session_id, code)
     if participant_id:
         await tell_requester_ai_unavailable(session_id, participant_id)
+
+
+def export_access(session, participant_id: str) -> dict:
+    """Which result exports this participant may use. Spec p3: report export (PDF) on
+    Community, Pro and Organisation; transcript, votes and data export (CSV/JSON, raw
+    votes) on Pro and Organisation; an Event Pass session gets Pro's (full) exports.
+    Participants never export with billing on; copying the on-screen summary stays open
+    to every host. `ownerNote` (say which plan includes a locked export) is set for the
+    billing owner only. Billing off keeps the previous behaviour: everything, for everyone.
+    There is no server export route (Task 13): exports are built in the browser from the
+    results the room already shows, so this is what the server decides and sends."""
+    if not billing_enabled():
+        return {"pdf": True, "data": True, "summary": True, "ownerNote": False}
+    if session is None or not sessions.is_host(session.id, participant_id):
+        return {"pdf": False, "data": False, "summary": False, "ownerNote": False}
+    features = session_entitlements(session, _utcnow()).features
+    return {
+        "pdf": bool(features.pdf_export),
+        "data": bool(features.data_export),
+        "summary": True,
+        "ownerNote": _is_billing_owner(session.id, participant_id),
+    }
+
+
+async def push_export_access(session_id: str) -> None:
+    session = sessions.get(session_id)
+    if session is None:
+        return
+    for pid, participant in list(session.participants.items()):
+        try:
+            await participant.websocket.send_json({"type": "export_access", **export_access(session, pid)})
+        except Exception:
+            pass
 
 
 async def send_plan_status(websocket: WebSocket, session, billing_owner: bool) -> None:
@@ -1643,6 +1677,12 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 await websocket.send_json({"type": "ai_status", "paused": True})
             except Exception:
                 pass
+    try:
+        await websocket.send_json({
+            "type": "export_access", **export_access(sessions.get(session_id), participant_id)
+        })
+    except Exception:
+        pass
 
     try:
         while True:
@@ -2136,6 +2176,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     if target_p and target_p.client_id:
                         await _safe_db(db.set_host_flag(session_id, target_p.client_id, make_host))
                     await sessions.broadcast_hosts(session_id)
+                    await push_export_access(session_id)
                     await sessions.broadcast_participants(session_id)
                     await sessions.broadcast_statements(session_id)
 

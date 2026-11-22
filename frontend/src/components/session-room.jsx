@@ -106,6 +106,8 @@ function EditIcon() {
   )
 }
 
+const NO_EXPORTS = { pdf: false, data: false, summary: false, ownerNote: false }
+
 export default function SessionRoom({ sessionId, userName, userLanguage, wantsHost, onLeave }) {
   const { t, i18n } = useTranslation()
   const [connStatus, setConnStatus] = useState('connecting')
@@ -117,6 +119,8 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   const [isHost, setIsHost] = useState(false)
   // Billing owner only (plan_status with billingOwner: true); null for everyone else.
   const [hostPlan, setHostPlan] = useState(null)
+  // Server-decided exports for this participant (none until the server says so).
+  const [exportAccess, setExportAccess] = useState(NO_EXPORTS)
   const [billingState, setBillingState] = useState(null)
   const [graceLeft, setGraceLeft] = useState(0)
   const [upgradeReason, setUpgradeReason] = useState(null)
@@ -402,6 +406,14 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           }
           break
         }
+        case 'export_access':
+          setExportAccess({
+            pdf: msg.pdf === true,
+            data: msg.data === true,
+            summary: msg.summary === true,
+            ownerNote: msg.ownerNote === true,
+          })
+          break
         case 'plan_status': {
           if (msg.billingOwner !== true) {
             setHostPlan(null)
@@ -1526,6 +1538,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           recommendationsLocked={tourActive ? false : recommendationsLocked}
           reportRegenerateLocked={tourActive ? false : reportRegenerateLocked}
           publicResultsLocked={tourActive ? false : publicResultsLocked}
+          exportAccess={exportAccess}
         />
       )}
       {view === 'participants' && isHost && (

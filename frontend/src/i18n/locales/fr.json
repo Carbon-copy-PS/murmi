@@ -213,6 +213,8 @@
     "json": "JSON",
     "copied": "Copié ✓",
     "copySummary": "Copier",
+    "lockedPdf": "L'export du rapport en PDF est inclus à partir de la formule Community.",
+    "lockedData": "Les exports CSV, JSON et des votes sont inclus dans Pro et Organisation.",
     "sessionResults": "Résultats de la session",
     "downloaded": "Téléchargé",
     "untitled": "Session sans titre",

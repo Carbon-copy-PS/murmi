@@ -213,6 +213,8 @@
     "json": "JSON",
     "copied": "Kopiert ✓",
     "copySummary": "Kopieren",
+    "lockedPdf": "Der PDF-Export des Berichts ist ab dem Community-Plan enthalten.",
+    "lockedData": "CSV-, JSON- und Stimmen-Exporte sind in Pro und Organisation enthalten.",
     "sessionResults": "Sitzungsergebnisse",
     "downloaded": "Heruntergeladen",
     "untitled": "Sitzung ohne Titel",
