@@ -675,12 +675,21 @@
     "byok": "Brings their own AI key",
     "partnerSave": "Set partner plan",
     "partnerSaved": "Partner plan saved.",
+    "conflictTitle": "This account already has a subscription",
+    "conflictBody": "Current plan: {{plan}} ({{status}}). Reference: {{reference}}.",
+    "conflictManual": "manual plan, not billed through Stripe",
+    "conflictWarning": "Replacing it cancels the current subscription now, with a prorated credit to the customer, and then creates the new one.",
+    "conflictConfirm": "Replace subscription",
+    "conflictCancel": "Keep current subscription",
+    "conflictKept": "Nothing changed. The current subscription is kept.",
     "errors": {
       "admin_unauthorized": "The admin key is not correct.",
       "not_found": "Not found.",
       "host_not_found": "No host with that id.",
       "failed": "That did not work. Check the details and try again.",
-      "network": "Could not reach the server. Try again."
+      "network": "Could not reach the server. Try again.",
+      "existing_subscription": "This account already has a subscription. Confirm below to replace it.",
+      "replacement_failed": "The previous subscription was cancelled, but the new one could not be created: the customer has no subscription now. Ops have been alerted. Try again or create it in the Stripe Dashboard."
     }
   },
   "nav": {
@@ -948,7 +957,8 @@
       "auth_required": "Sign in to continue.",
       "email_unverified": "Confirm your email address first.",
       "network": "Could not reach the server. Try again.",
-      "unknown": "Something went wrong. Try again."
+      "unknown": "Something went wrong. Try again.",
+      "existing_subscription": "Your plan is set up for you by the Murmi team, so it cannot be changed here. Contact us to change it."
     }
   },
   "dashboard": {

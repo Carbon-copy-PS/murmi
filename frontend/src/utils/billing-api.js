@@ -51,7 +51,11 @@ export const archiveSession = (id, archived = true) =>
 export const deleteAccount = () => del('/api/account')
 export const fetchNonprofitApplication = () => get('/api/nonprofit/application')
 
-/** Send the browser to Stripe Checkout, or to the portal when a subscription already exists. */
+/**
+ * Send the browser to Stripe Checkout, or to the portal when a subscription already exists.
+ * A plan set up by the Murmi team (manual Partner) has nothing to manage in the portal: the
+ * result then carries code `existing_subscription`, shown as `pricing.errors.existing_subscription`.
+ */
 export async function goToCheckout(plan, returnTo = '/dashboard') {
   const res = await startCheckout(plan, returnTo)
   if (res.ok && res.data?.url) {
@@ -61,6 +65,9 @@ export async function goToCheckout(plan, returnTo = '/dashboard') {
   if (res.status === 409 && res.detail?.code === 'use_portal' && res.detail.portalUrl) {
     window.location.assign(res.detail.portalUrl)
     return { ...res, ok: true }
+  }
+  if (res.status === 409 && res.detail?.code === 'existing_subscription') {
+    return { ...res, ok: false, code: 'existing_subscription' }
   }
   return res
 }

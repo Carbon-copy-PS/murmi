@@ -675,12 +675,21 @@
     "byok": "Porta la propria chiave IA",
     "partnerSave": "Imposta il piano partner",
     "partnerSaved": "Piano partner salvato.",
+    "conflictTitle": "Questo account ha già un abbonamento",
+    "conflictBody": "Piano attuale: {{plan}} ({{status}}). Riferimento: {{reference}}.",
+    "conflictManual": "piano manuale, non fatturato tramite Stripe",
+    "conflictWarning": "Sostituirlo annulla subito l'abbonamento attuale, con un credito proporzionale per il cliente, e poi crea quello nuovo.",
+    "conflictConfirm": "Sostituisci abbonamento",
+    "conflictCancel": "Mantieni l'abbonamento attuale",
+    "conflictKept": "Nessuna modifica. L'abbonamento attuale resta attivo.",
     "errors": {
       "admin_unauthorized": "La chiave di amministrazione non è corretta.",
       "not_found": "Non trovato.",
       "host_not_found": "Nessun host con questo ID.",
       "failed": "Non ha funzionato. Controlla i dati e riprova.",
-      "network": "Impossibile raggiungere il server. Riprova."
+      "network": "Impossibile raggiungere il server. Riprova.",
+      "existing_subscription": "Questo account ha già un abbonamento. Conferma qui sotto per sostituirlo.",
+      "replacement_failed": "Il vecchio abbonamento è stato annullato, ma quello nuovo non è stato creato: il cliente ora non ha alcun abbonamento. Il team ops è stato avvisato. Riprova o crealo nella dashboard di Stripe."
     }
   },
   "nav": {
@@ -948,7 +957,8 @@
       "auth_required": "Accedi per continuare.",
       "email_unverified": "Conferma prima il tuo indirizzo e-mail.",
       "network": "Impossibile raggiungere il server. Riprova.",
-      "unknown": "Qualcosa è andato storto. Riprova."
+      "unknown": "Qualcosa è andato storto. Riprova.",
+      "existing_subscription": "Il tuo piano è configurato per te dal team Murmi e non può essere modificato qui. Contattaci per cambiarlo."
     }
   },
   "dashboard": {

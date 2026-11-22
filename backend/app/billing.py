@@ -1085,6 +1085,29 @@ class ExistingSubscription(Exception):
         }
 
 
+class ReplacementFailed(Exception):
+    """Admin replace: the old subscription was cancelled, but the new one could not be
+    created, so the customer has no subscription. Ops have been alerted."""
+
+    def payload(self) -> dict:
+        return {
+            "code": "replacement_failed",
+            "message": "The previous subscription was cancelled, but the replacement could not "
+                       "be created: the customer has no subscription now. Ops have been alerted.",
+        }
+
+
+async def _replacement_failed(host_id: str, old: tuple, target: str, exc: Exception) -> None:
+    old_plan, old_id = old
+    await _alert_ops(
+        "Murmi: replacement failed — customer has no subscription",
+        f"Host {host_id}: the previous {old_plan} subscription "
+        f"{old_id or '(manual)'} was cancelled, but creating the {target} "
+        f"replacement failed ({type(exc).__name__}). The customer has no subscription now; "
+        "create it again from /admin or in the Stripe Dashboard.",
+    )
+
+
 def _is_manual_partner(row: Optional[Subscription]) -> bool:
     return (row is not None and row.plan_id == "partner" and not row.stripe_subscription_id
             and row.status not in FINAL_STATUSES)
@@ -1129,10 +1152,22 @@ async def create_invoice_subscription(
     gateway = _require_gateway()
     existing = accounts.subscriptions.get(host.id)
     attach = plan_id == "partner" and _is_manual_partner(existing)
+    replaced = None
     if existing is not None and _is_live_row(existing) and not attach:
         if not replace_existing:
             raise ExistingSubscription(existing)
+        replaced = (existing.plan_id, existing.stripe_subscription_id)
         await _end_replaced_subscription(host.id, existing, f"moved to invoice billing ({plan_id})")
+    try:
+        return await _create_invoice_subscription(host, gateway, plan_id, days_until_due, now)
+    except Exception as exc:
+        if replaced is None:
+            raise
+        await _replacement_failed(host.id, replaced, f"{plan_id} invoice subscription", exc)
+        raise ReplacementFailed() from exc
+
+
+async def _create_invoice_subscription(host, gateway, plan_id: str, days_until_due: int, now: datetime) -> dict:
     customer = await _call(gateway.ensure_customer, host.id, host.email, host.stripe_customer_id)
     await set_customer_id(host.id, customer)
     price_id = await _call(gateway.price_id, PLANS["organisation"].stripe_lookup_key)
@@ -1179,7 +1214,18 @@ async def set_partner(
             and existing.status not in FINAL_STATUSES and existing.plan_id != "partner"):
         if not replace_existing:
             raise ExistingSubscription(existing)
+        replaced = (existing.plan_id, existing.stripe_subscription_id)
         await _end_replaced_subscription(host_id, existing, "moved to a manual Partner plan")
+        try:
+            return await _apply_partner(host, minutes_per_month, byok, now)
+        except Exception as exc:
+            await _replacement_failed(host_id, replaced, "manual Partner plan", exc)
+            raise ReplacementFailed() from exc
+    return await _apply_partner(host, minutes_per_month, byok, now)
+
+
+async def _apply_partner(host, minutes_per_month: int, byok: bool, now: datetime) -> Subscription:
+    host_id = host.id
     host.custom_allowance_minutes = int(minutes_per_month)
     host.byok = bool(byok)  # only the flag is stored; key storage comes later
     row = accounts.subscriptions.get(host_id)

@@ -675,12 +675,21 @@
     "byok": "自備 AI 金鑰",
     "partnerSave": "設定夥伴方案",
     "partnerSaved": "夥伴方案已儲存。",
+    "conflictTitle": "此帳戶已有訂閱",
+    "conflictBody": "目前方案：{{plan}}（{{status}}）。參考編號：{{reference}}。",
+    "conflictManual": "手動方案，未透過 Stripe 計費",
+    "conflictWarning": "取代後會立即取消目前的訂閱，並按比例退還額度給客戶，然後建立新的訂閱。",
+    "conflictConfirm": "取代訂閱",
+    "conflictCancel": "保留目前訂閱",
+    "conflictKept": "未做任何更改，目前的訂閱保持不變。",
     "errors": {
       "admin_unauthorized": "管理金鑰不正確。",
       "not_found": "找不到。",
       "host_not_found": "找不到該 ID 的主辦人。",
       "failed": "操作失敗，請檢查資料後再試一次。",
-      "network": "無法連線到伺服器，請再試一次。"
+      "network": "無法連線到伺服器，請再試一次。",
+      "existing_subscription": "此帳戶已有訂閱。請在下方確認以取代它。",
+      "replacement_failed": "先前的訂閱已取消，但無法建立新的訂閱：客戶目前沒有任何訂閱。已通知營運團隊。請重試，或在 Stripe 後台建立。"
     }
   },
   "nav": {
@@ -948,7 +957,8 @@
       "auth_required": "請先登入再繼續。",
       "email_unverified": "請先確認你的電子郵件地址。",
       "network": "無法連線到伺服器，請再試一次。",
-      "unknown": "發生錯誤，請再試一次。"
+      "unknown": "發生錯誤，請再試一次。",
+      "existing_subscription": "您的方案由 Murmi 團隊為您設定，無法在此更改。如需更改，請與我們聯絡。"
     }
   },
   "dashboard": {

@@ -684,6 +684,9 @@ async def admin_invoice_subscription(body: InvoiceSubscriptionRequest):
         )
     except billing.ExistingSubscription as exc:
         raise HTTPException(status_code=409, detail=exc.payload()) from exc
+    except billing.ReplacementFailed as exc:
+        _log.error("Admin replacement failed: %s", exc.__cause__)
+        raise HTTPException(status_code=502, detail=exc.payload()) from exc
     except Exception as exc:
         raise _provider_error(exc) from exc
 
@@ -716,6 +719,9 @@ async def admin_partner(body: PartnerRequest):
                                   replace_existing=body.replaceExisting)
     except billing.ExistingSubscription as exc:
         raise HTTPException(status_code=409, detail=exc.payload()) from exc
+    except billing.ReplacementFailed as exc:
+        _log.error("Admin replacement failed: %s", exc.__cause__)
+        raise HTTPException(status_code=502, detail=exc.payload()) from exc
     except Exception as exc:
         raise _provider_error(exc) from exc
     return {"hostId": body.hostId, "planId": "partner", "minutesPerMonth": body.minutesPerMonth,

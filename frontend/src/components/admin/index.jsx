@@ -31,6 +31,9 @@ export default function AdminPage() {
   const [invoice, setInvoice] = useState({ hostId: '', plan: 'organisation', daysUntilDue: 30 })
   const [invoiceId, setInvoiceId] = useState('')
   const [partner, setPartner] = useState({ hostId: '', minutesPerMonth: '', byok: false })
+  // A 409 existing_subscription waiting for the admin to confirm a replace:
+  // { path, body, successText, detail }.
+  const [conflict, setConflict] = useState(null)
 
   const call = useCallback(
     async (method, path, body) => {
@@ -47,6 +50,7 @@ export default function AdminPage() {
         const code = res.status === 404 && !data.detail?.code ? 'not_found' : data.detail?.code
         const err = new Error(code || 'failed')
         err.status = res.status
+        err.detail = data.detail
         throw err
       }
       return data
@@ -112,6 +116,36 @@ export default function AdminPage() {
     }
   }
 
+  // Invoice subscription and Partner plan: an existing subscription is refused (409)
+  // until the admin confirms; the confirm resends the same body with replaceExisting.
+  async function submitReplaceable(path, body, successText) {
+    setConflict(null)
+    setError('')
+    setMessage('')
+    try {
+      const data = await call('POST', path, body)
+      setMessage(successText(data))
+    } catch (err) {
+      if (err.message === 'existing_subscription') {
+        setConflict({ path, body, successText, detail: err.detail || {} })
+      }
+      fail(err)
+    }
+  }
+
+  function confirmReplace() {
+    if (!conflict) return
+    const { path, body, successText } = conflict
+    setConflict(null)
+    run(() => call('POST', path, { ...body, replaceExisting: true }), successText)
+  }
+
+  function keepCurrent() {
+    setConflict(null)
+    setError('')
+    setMessage(t('admin.conflictKept'))
+  }
+
   async function decide(id, approve) {
     const done = await run(
       () => call('POST', `/nonprofit/${encodeURIComponent(id)}/decision`, { approve, note: notes[id] || '' }),
@@ -122,12 +156,13 @@ export default function AdminPage() {
 
   const submitInvoice = (event) => {
     event.preventDefault()
-    run(
-      () => call('POST', '/invoice-subscription', {
+    submitReplaceable(
+      '/invoice-subscription',
+      {
         hostId: invoice.hostId.trim(),
         plan: invoice.plan,
         daysUntilDue: Number(invoice.daysUntilDue) || 30,
-      }),
+      },
       (data) => t('admin.invoiceCreated', { invoice: data.invoiceNumber || data.invoiceId || '' }),
     )
   }
@@ -142,12 +177,13 @@ export default function AdminPage() {
 
   const submitPartner = (event) => {
     event.preventDefault()
-    run(
-      () => call('POST', '/partner', {
+    submitReplaceable(
+      '/partner',
+      {
         hostId: partner.hostId.trim(),
         minutesPerMonth: Number(partner.minutesPerMonth) || 0,
         byok: partner.byok,
-      }),
+      },
       () => t('admin.partnerSaved'),
     )
   }
@@ -182,6 +218,27 @@ export default function AdminPage() {
       </header>
       {error && <p className="field-error" role="alert" data-testid="admin-error">{error}</p>}
       {message && <p className="programme-note" role="status" data-testid="admin-message">{message}</p>}
+      {conflict && (
+        <section className="programme-card" role="alertdialog" aria-labelledby="admin-conflict-title" data-testid="admin-conflict">
+          <h2 id="admin-conflict-title">{t('admin.conflictTitle')}</h2>
+          <p>
+            {t('admin.conflictBody', {
+              plan: conflict.detail.planId || '?',
+              status: conflict.detail.status || '?',
+              reference: conflict.detail.subscriptionId || t('admin.conflictManual'),
+            })}
+          </p>
+          <p className="programme-note">{t('admin.conflictWarning')}</p>
+          <div className="programme-actions">
+            <button type="button" className="btn primary sm" onClick={confirmReplace} data-testid="admin-conflict-confirm">
+              {t('admin.conflictConfirm')}
+            </button>
+            <button type="button" className="btn sm" onClick={keepCurrent}>
+              {t('admin.conflictCancel')}
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="programme-card">
         <h2>{t('admin.pendingTitle')}</h2>

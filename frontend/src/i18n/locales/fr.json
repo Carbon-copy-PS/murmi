@@ -675,12 +675,21 @@
     "byok": "Apporte sa propre clé IA",
     "partnerSave": "Définir le plan partenaire",
     "partnerSaved": "Plan partenaire enregistré.",
+    "conflictTitle": "Ce compte a déjà un abonnement",
+    "conflictBody": "Forfait actuel : {{plan}} ({{status}}). Référence : {{reference}}.",
+    "conflictManual": "forfait manuel, non facturé via Stripe",
+    "conflictWarning": "Le remplacer résilie immédiatement l'abonnement actuel, avec un crédit au prorata pour le client, puis crée le nouveau.",
+    "conflictConfirm": "Remplacer l'abonnement",
+    "conflictCancel": "Garder l'abonnement actuel",
+    "conflictKept": "Rien n'a changé. L'abonnement actuel est conservé.",
     "errors": {
       "admin_unauthorized": "La clé d'administration est incorrecte.",
       "not_found": "Introuvable.",
       "host_not_found": "Aucun hôte avec cet ID.",
       "failed": "Cela n'a pas fonctionné. Vérifiez les informations et réessayez.",
-      "network": "Le serveur est injoignable. Réessayez."
+      "network": "Le serveur est injoignable. Réessayez.",
+      "existing_subscription": "Ce compte a déjà un abonnement. Confirmez ci-dessous pour le remplacer.",
+      "replacement_failed": "L'ancien abonnement a été résilié, mais le nouveau n'a pas pu être créé : le client n'a plus d'abonnement. L'équipe ops a été alertée. Réessayez ou créez-le dans le tableau de bord Stripe."
     }
   },
   "nav": {
@@ -948,7 +957,8 @@
       "auth_required": "Connectez-vous pour continuer.",
       "email_unverified": "Confirmez d'abord votre adresse e-mail.",
       "network": "Impossible de joindre le serveur. Réessayez.",
-      "unknown": "Une erreur s'est produite. Réessayez."
+      "unknown": "Une erreur s'est produite. Réessayez.",
+      "existing_subscription": "Votre forfait est configuré pour vous par l'équipe Murmi et ne peut pas être modifié ici. Contactez-nous pour le changer."
     }
   },
   "dashboard": {

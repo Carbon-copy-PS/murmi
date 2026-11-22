@@ -12,6 +12,7 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 from backend.app import accounts as accounts_mod
+from backend.app import billing
 from backend.app import mailer
 from backend.app.accounts import (
     AccountDirectory,
@@ -34,11 +35,37 @@ ME_KEYS = {
 
 
 class FakeGateway:
+    """Stands in for Stripe in every test here, so /me's background resync never reaches
+    the network (the live gateway would be built from STRIPE_SECRET_KEY in .env)."""
+
     def __init__(self):
         self.cancelled = []
+        self.subscriptions = {}
+        self.retrieved = []
 
-    def cancel_subscription(self, sub_id):
+    def add_subscription(self, sub_id, lookup_key, host_id, start, end, status="active"):
+        self.subscriptions[sub_id] = {
+            "id": sub_id, "object": "subscription", "customer": None, "status": status,
+            "cancel_at_period_end": False, "cancel_at": None, "schedule": None,
+            "metadata": {"host_id": host_id},
+            "items": {"data": [{
+                "id": f"si_{sub_id}",
+                "current_period_start": int(start.timestamp()),
+                "current_period_end": int(end.timestamp()),
+                "price": {"id": f"price_{lookup_key}", "lookup_key": lookup_key},
+            }]},
+        }
+
+    def retrieve_subscription(self, sub_id):
+        self.retrieved.append(sub_id)
+        if sub_id not in self.subscriptions:
+            raise LookupError(sub_id)
+        return dict(self.subscriptions[sub_id])
+
+    def cancel_subscription(self, sub_id, prorate=False):
         self.cancelled.append(sub_id)
+        if sub_id in self.subscriptions:
+            self.subscriptions[sub_id]["status"] = "canceled"
 
 
 class FakeDb:
@@ -107,6 +134,14 @@ class AccountTestBase(unittest.TestCase):
         self.addCleanup(sender.stop)
         accounts.reset()
         self.addCleanup(accounts.reset)
+        self.gateway = FakeGateway()
+        previous = (billing._gateway, accounts.gateway)
+        billing.set_gateway(self.gateway)
+
+        def restore_gateway():
+            billing._gateway, accounts.gateway = previous
+
+        self.addCleanup(restore_gateway)
         sessions.sessions.clear()
         self.addCleanup(sessions.sessions.clear)
         self.client = TestClient(app)
@@ -378,11 +413,11 @@ class PasswordResetTests(AccountTestBase):
 
 class DeletionTests(AccountTestBase):
     def test_delete_account_cancels_subscription(self):
-        gateway = FakeGateway()
-        accounts.gateway = gateway
+        gateway = self.gateway
         host_id = self.signup().json()["hostId"]
         self.verify()
         now = accounts.clock()
+        gateway.add_subscription("sub_123", "murmi_pro_monthly", host_id, now, now + timedelta(days=30))
         _run(accounts.save_subscription(Subscription(
             host_id=host_id, plan_id="pro", status="active",
             period_start=now, period_end=now + timedelta(days=30),
@@ -394,6 +429,7 @@ class DeletionTests(AccountTestBase):
 
         response = self.client.delete("/api/account")
         self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(gateway.retrieved, ["sub_123"])  # /me resync went to the fake
         self.assertEqual(gateway.cancelled, ["sub_123"])
         self.assertFalse(self.client.get("/api/auth/me").json()["authenticated"])
         host = accounts.hosts[host_id]

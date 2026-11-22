@@ -675,12 +675,21 @@
     "byok": "Bringt einen eigenen KI-Schlüssel mit",
     "partnerSave": "Partner-Plan setzen",
     "partnerSaved": "Partner-Plan gespeichert.",
+    "conflictTitle": "Dieses Konto hat bereits ein Abo",
+    "conflictBody": "Aktueller Plan: {{plan}} ({{status}}). Referenz: {{reference}}.",
+    "conflictManual": "manueller Plan, nicht über Stripe abgerechnet",
+    "conflictWarning": "Beim Ersetzen wird das aktuelle Abo sofort gekündigt, mit anteiliger Gutschrift für die Kundin oder den Kunden, und danach das neue erstellt.",
+    "conflictConfirm": "Abo ersetzen",
+    "conflictCancel": "Aktuelles Abo behalten",
+    "conflictKept": "Nichts geändert. Das aktuelle Abo bleibt bestehen.",
     "errors": {
       "admin_unauthorized": "Der Admin-Schlüssel ist nicht korrekt.",
       "not_found": "Nicht gefunden.",
       "host_not_found": "Kein Host mit dieser ID.",
       "failed": "Das hat nicht geklappt. Prüfe die Angaben und versuche es erneut.",
-      "network": "Der Server ist nicht erreichbar. Versuche es erneut."
+      "network": "Der Server ist nicht erreichbar. Versuche es erneut.",
+      "existing_subscription": "Dieses Konto hat bereits ein Abo. Bestätige unten, um es zu ersetzen.",
+      "replacement_failed": "Das bisherige Abo wurde gekündigt, aber das neue konnte nicht erstellt werden: Die Kundin oder der Kunde hat jetzt kein Abo. Ops wurde benachrichtigt. Versuche es erneut oder erstelle es im Stripe-Dashboard."
     }
   },
   "nav": {
@@ -948,7 +957,8 @@
       "auth_required": "Melde dich an, um fortzufahren.",
       "email_unverified": "Bestätige zuerst deine E-Mail-Adresse.",
       "network": "Der Server ist nicht erreichbar. Versuche es erneut.",
-      "unknown": "Etwas ist schiefgelaufen. Versuche es erneut."
+      "unknown": "Etwas ist schiefgelaufen. Versuche es erneut.",
+      "existing_subscription": "Dein Plan wird vom Murmi-Team für dich eingerichtet und kann hier nicht geändert werden. Kontaktiere uns, um ihn zu ändern."
     }
   },
   "dashboard": {

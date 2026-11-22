@@ -1524,6 +1524,46 @@ class FinalReviewFixTests(StripeBillingBase):
                                                self.gw.subscriptions["sub_1"])).status_code, 200)
         self.assertEqual((row.plan_id, row.status), ("partner", "active"))
 
+    def test_failed_replacement_alerts_ops_and_says_so(self):
+        host_id = self.signup()
+        self.subscribe("pro")
+        self.mail.reset_mock()
+        body = {"hostId": host_id, "plan": "organisation", "daysUntilDue": 30, "replaceExisting": True}
+        with mock.patch.object(self.gw, "create_invoice_subscription",
+                               side_effect=RuntimeError("stripe down")):
+            r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN, json=body)
+        self.assertEqual(r.status_code, 502, r.text)
+        detail = r.json()["detail"]
+        self.assertEqual(detail["code"], "replacement_failed")
+        self.assertIn("no subscription", detail["message"])
+        self.assertEqual(self.gw.cancel_calls, [("sub_1", True)])
+        subjects = [c.args[1] for c in self.ops_mails()]
+        self.assertIn("Murmi: replacement failed — customer has no subscription", subjects)
+        self.assertEqual(accounts.subscriptions[host_id].status, "canceled")
+
+    def test_failed_partner_replacement_alerts_ops(self):
+        host_id = self.signup()
+        self.subscribe("pro")
+        self.mail.reset_mock()
+        body = {"hostId": host_id, "minutesPerMonth": 6000, "byok": False, "replaceExisting": True}
+        with mock.patch.object(billing, "_persist_sub", mock.AsyncMock(side_effect=[None, RuntimeError("db")])):
+            r = self.client.post("/api/admin/partner", headers=ADMIN, json=body)
+        self.assertEqual(r.status_code, 502, r.text)
+        self.assertEqual(r.json()["detail"]["code"], "replacement_failed")
+        subjects = [c.args[1] for c in self.ops_mails()]
+        self.assertIn("Murmi: replacement failed — customer has no subscription", subjects)
+
+    def test_failed_create_without_replace_is_plain_provider_error(self):
+        host_id = self.signup()
+        self.mail.reset_mock()
+        with mock.patch.object(self.gw, "create_invoice_subscription",
+                               side_effect=RuntimeError("stripe down")):
+            r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
+                                 json={"hostId": host_id, "plan": "organisation", "daysUntilDue": 30})
+        self.assertEqual(r.status_code, 502)
+        self.assertEqual(r.json()["detail"]["code"], "payment_provider_error")
+        self.assertEqual(self.ops_mails(), [])
+
     def test_partner_invoice_path(self):
         host_id = self.signup()
         r = self.client.post("/api/admin/partner", headers=ADMIN,
