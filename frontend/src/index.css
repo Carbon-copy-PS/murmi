@@ -4311,14 +4311,20 @@ body:has(.modal-backdrop) {
 .voting-status-dot {
   width: 8px;
   height: 8px;
+  flex: none;
   border-radius: 50%;
   background: currentColor;
+}
+
+:root:not([data-theme="dark"]) .voting-status-pill:not(.closed) {
+  color: #067647;
 }
 
 .voting-control-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.75rem;
 }
 
@@ -8782,6 +8788,7 @@ body:has(.modal-backdrop) {
 .participants-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.6rem;
 }
 
@@ -8789,7 +8796,7 @@ body:has(.modal-backdrop) {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1;
+  flex: 1 1 11rem;
   color: #98a2b3;
 }
 
@@ -9780,6 +9787,11 @@ body:has(.modal-backdrop) {
 .auth-password {
   position: relative;
   display: block;
+}
+
+.auth-password input {
+  width: 100%;
+  padding-right: 3.1rem;
 }
 
 .auth-password-toggle {

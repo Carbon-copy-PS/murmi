@@ -155,6 +155,14 @@
 
 .dash-auth-form a { color: #bdbdff; }
 
+/* Match the gate modal: no footer band inside the panel. */
+.dash-auth-form .auth-form-fields { padding: 0.5rem 0.1rem 0.35rem; }
+.dash-auth-form .auth-form-footer {
+  border-top: 0;
+  background: transparent;
+  padding: 0.35rem 0.1rem 0.25rem;
+}
+
 @media (max-width: 480px) {
   .dash-card { padding: 14px; }
   .dash-session-actions { width: 100%; }

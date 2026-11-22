@@ -1169,6 +1169,15 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
     return () => window.removeEventListener('resize', updateTabsScrollHint)
   }, [isHost, isRecorder])
 
+  // Keep the active tab visible when the tab strip scrolls (narrow screens, long labels).
+  useEffect(() => {
+    const el = tabsScrollRef.current
+    const active = el?.querySelector('.tab.active')
+    if (!el || !active || el.scrollWidth <= el.clientWidth) return
+    const target = active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2
+    el.scrollTo({ left: Math.max(0, target), behavior: 'smooth' })
+  }, [view])
+
   if (roomError) {
     return (
       <div className="room room-blocked" data-testid="room-blocked">
