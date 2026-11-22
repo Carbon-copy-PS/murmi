@@ -117,9 +117,13 @@ curl -s -X POST localhost:8000/api/admin/debit \
 - The UTC-day spend estimate and the per-account daily cap only count stream debits (raw audio seconds).
 - Undo by resetting the period (`invoice.paid`) or by editing the counters in Postgres; there is no credit endpoint.
 
-## Retention: Free 48 h is recorded, not enforced
+## Retention: enforced deletion
 
-Each session gets `expires_at` from the owner's plan at creation (Free 48 h, Community 90 days, Pro and Organisation unlimited, Event Pass sessions unlimited), and upgrades extend it, never shorten it. Nothing deletes data when it passes: `purge_expired` (database) and `purge_expired_sessions` (memory) are deliberate no-ops, so a lapsed or cancelled plan never causes data loss. If deletion is introduced later it must be a separate, announced change.
+Each session gets `expires_at` from the owner's plan at creation (Free 48 h, Community 90 days, Pro, Organisation and Partner unlimited, Event Pass sessions unlimited). Upgrades extend it (`extend_owner_sessions`); nothing ever lowers it, so a downgrade, cancellation or payment lapse never brings deletion closer for sessions created under the higher plan.
+
+- **Purge:** `purge_expired_sessions` (in `main.py`) runs every `SESSION_PURGE_INTERVAL_MINUTES` (default 15). It lists sessions past `expires_at` in batches of 200, skips any session that has someone connected or a microphone recording, and re-checks each one against the owner's current plan: Event Pass sessions and owners now on an unlimited plan get their expiry raised instead (a safety net for a missed upgrade hook). The rest are deleted in one transaction per batch with all child rows: transcript entries, statements, votes, participants, common-ground runs, report snapshots and audit events. The in-memory copy is dropped. Usage events are kept (billing records without content). Only the count is logged.
+- **Fresh countdown on first enforcement:** at startup, before sessions are loaded, `grandfather_retention` runs once. Every session whose expiry is past or within its window gets `expires_at = max(current, now + retention)`: 48 h for sessions created under the 48-hour rule, 90 days for other finite expiries. It records the marker `retention_grandfather_v1` in the `maintenance_markers` table in the same transaction, so a second start changes nothing. If the step fails, the purge stays off until a later start succeeds. To check: `SELECT * FROM maintenance_markers;`.
+- **Billing off:** no deletion and no countdown step (no marker is written, so turning billing on later still runs it). A self-hoster can opt in with `SESSION_RETENTION_ENFORCED=1`: new sessions then expire `SESSION_TTL_HOURS` (default 48) after creation, and the same purge and one-time countdown apply.
 
 ## Scenario suite and sandbox checks
 

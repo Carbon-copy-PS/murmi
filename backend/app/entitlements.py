@@ -79,6 +79,15 @@ def billing_enabled() -> bool:
     return bool(os.environ.get("STRIPE_SECRET_KEY", "").strip())
 
 
+def retention_enforced() -> bool:
+    """Whether expired sessions are deleted. Always with billing on; with billing off only
+    when the self-hoster opts in with SESSION_RETENTION_ENFORCED=1."""
+    if billing_enabled():
+        return True
+    flag = os.environ.get("SESSION_RETENTION_ENFORCED", "").strip().lower()
+    return flag in ("1", "true", "yes", "on")
+
+
 def _grace_buffer_seconds() -> int:
     try:
         minutes = float(os.environ.get("GRACE_BUFFER_MINUTES", DEFAULT_GRACE_BUFFER_MINUTES))

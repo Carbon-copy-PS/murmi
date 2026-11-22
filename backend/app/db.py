@@ -354,6 +354,27 @@ class AuditEventRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class MaintenanceMarkerRow(Base):
+    """One row per one-time data step that has run (keeps such steps idempotent)."""
+
+    __tablename__ = "maintenance_markers"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+RETENTION_GRANDFATHER_KEY = "retention_grandfather_v1"
+# Sessions whose stored lifetime (expires_at - created_at) is at most this were created
+# under the 48-hour rule (Free, or the old SESSION_TTL_HOURS default). Anything longer
+# but still finite is treated as Community (90 days), the longest finite retention.
+_SHORT_RETENTION_SPAN = timedelta(hours=49)
+# Child tables holding a session's content, deleted before the session row itself.
+_SESSION_CHILD_TABLES = (
+    VoteRow, StatementRow, TranscriptRow, ParticipantRow,
+    CommonGroundRow, ReportSnapshotRow, AuditEventRow,
+)
+
+
 class Database:
     """Postgres persistence with per-session isolation and TTL-based deletion."""
 
@@ -669,8 +690,8 @@ class Database:
 
     def _session_values(self, session) -> dict:
         created = datetime.fromtimestamp(session.created_at, timezone.utc)
-        # Sessions are retained indefinitely; keep a far-future expiry so the
-        # not-null column stays populated and load queries always include the row.
+        # No expiry (unlimited plan, or billing off) is stored as a far-future date so the
+        # not-null column stays populated. Inserts never overwrite an existing expiry.
         expires_epoch = session.expires_at or (session.created_at + NEVER_EXPIRES_SECONDS)
         voting_expires = getattr(session, "voting_expires_at", None)
         return {
@@ -1541,10 +1562,108 @@ class Database:
             )
             await db.commit()
 
-    async def purge_expired(self) -> list[str]:
-        # Session data is retained indefinitely — never delete anything. A plan lapse
-        # never touches expires_at either, so nothing here can shorten retention.
-        return []
+    async def grandfather_retention(self, now: datetime | None = None) -> Optional[dict]:
+        """One-time step before retention deletion is enforced: give every existing
+        session with a finite expiry a fresh countdown, so nothing is deleted on deploy.
+
+        Sets expires_at = max(expires_at, now + that plan's retention) for every session
+        whose expiry is past or within its window. Records a marker row in the same
+        transaction; returns None (and changes nothing) when the marker already exists.
+        """
+        if not self.enabled:
+            return None
+        from .plans import PLANS
+
+        now = now or datetime.now(timezone.utc)
+        short_until = now + timedelta(days=PLANS["free"].retention_days)
+        long_until = now + timedelta(days=PLANS["community"].retention_days)
+        span = SessionRow.expires_at - SessionRow.created_at
+        async with self._sessionmaker() as db:
+            marker = (await db.execute(
+                pg_insert(MaintenanceMarkerRow)
+                .values(key=RETENTION_GRANDFATHER_KEY, applied_at=now)
+                .on_conflict_do_nothing(index_elements=["key"])
+                .returning(MaintenanceMarkerRow.key)
+            )).scalar_one_or_none()
+            if marker is None:
+                await db.rollback()
+                return None
+            # The 90-day step runs first: once a short row is raised its span grows,
+            # so running the 48-hour step first would let the next step match it again.
+            long = await db.execute(
+                update(SessionRow)
+                .where(span > _SHORT_RETENTION_SPAN, SessionRow.expires_at < long_until)
+                .values(expires_at=long_until)
+            )
+            short = await db.execute(
+                update(SessionRow)
+                .where(span <= _SHORT_RETENTION_SPAN, SessionRow.expires_at < short_until)
+                .values(expires_at=short_until)
+            )
+            await db.commit()
+        return {"short": int(short.rowcount or 0), "long": int(long.rowcount or 0)}
+
+    async def expired_sessions(
+        self, now: datetime, limit: int, exclude_ids=()
+    ) -> list[dict]:
+        """Sessions whose expires_at has passed (oldest expiry first), at most `limit`."""
+        if not self.enabled:
+            return []
+        query = (
+            select(
+                SessionRow.id, SessionRow.owner_host_id,
+                SessionRow.created_at, SessionRow.entitlement_source,
+            )
+            .where(SessionRow.expires_at < now)
+            .order_by(SessionRow.expires_at)
+            .limit(int(limit))
+        )
+        if exclude_ids:
+            query = query.where(SessionRow.id.notin_(list(exclude_ids)))
+        async with self._sessionmaker() as db:
+            rows = (await db.execute(query)).all()
+        return [
+            {
+                "id": r[0], "owner_host_id": r[1],
+                "created_at": r[2].timestamp() if r[2] else None,
+                "entitlement_source": r[3],
+            }
+            for r in rows
+        ]
+
+    async def delete_expired_sessions(self, session_ids: list[str], now: datetime) -> list[str]:
+        """Delete these sessions and all their child rows, in one transaction.
+
+        Rows are re-checked under a row lock, so a session whose expiry was raised in the
+        meantime (an upgrade) is kept. Usage events (billing records, no content) are kept.
+        Returns the ids actually deleted.
+        """
+        if not self.enabled or not session_ids:
+            return []
+        async with self._sessionmaker() as db:
+            confirmed = list((await db.execute(
+                select(SessionRow.id)
+                .where(SessionRow.id.in_(list(session_ids)), SessionRow.expires_at < now)
+                .with_for_update()
+            )).scalars().all())
+            if confirmed:
+                for model in _SESSION_CHILD_TABLES:
+                    await db.execute(delete(model).where(model.session_id.in_(confirmed)))
+                await db.execute(delete(SessionRow).where(SessionRow.id.in_(confirmed)))
+            await db.commit()
+        return confirmed
+
+    async def raise_session_expiry(self, session_id: str, until: datetime) -> None:
+        """Raise one session's expires_at to `until`. Never lowers it."""
+        if not self.enabled:
+            return
+        async with self._sessionmaker() as db:
+            await db.execute(
+                update(SessionRow)
+                .where(SessionRow.id == session_id, SessionRow.expires_at < until)
+                .values(expires_at=until)
+            )
+            await db.commit()
 
     async def extend_owner_sessions(self, host_id: str, retention_days: int | None) -> int:
         """Raise expires_at of a host's sessions to created_at + retention. Never shortens.

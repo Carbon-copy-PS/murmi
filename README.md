@@ -70,7 +70,8 @@ Copy [`.env.example`](.env.example) to `.env`. Never commit `.env`.
 | `OPENAI_FINAL_TRANSCRIPTION_MODEL` | Final-pass transcription model. |
 | `POSTGRES_HOST` | Empty = in-memory. Set to `localhost` (or your host) to persist sessions. |
 | `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database connection. Defaults are local-dev only. |
-| `SESSION_TTL_HOURS` | How long a session and its content live before deletion (default 48). |
+| `SESSION_TTL_HOURS` | With billing off and `SESSION_RETENTION_ENFORCED=1`: how long a new session and its content live before deletion (default 48). Ignored otherwise. |
+| `SESSION_RETENTION_ENFORCED` | Billing off only. Empty (default) = sessions are never deleted. `1` = delete sessions once their stored expiry passes. With billing on, retention is always enforced (see below). |
 | `SESSION_PURGE_INTERVAL_MINUTES` | How often expired sessions are swept. |
 | `BILLING_MODE` | `off` keeps the open self-host behaviour: no account needed, every feature, no metering. `on` enables organiser accounts, plans and metering (needs Postgres, one backend worker). When unset, billing is on if and only if `STRIPE_SECRET_KEY` is set. |
 | `STRIPE_SECRET_KEY` | Stripe API key (`sk_...` placeholder here; keep the real one in `.env`). Setting it turns billing on unless `BILLING_MODE=off`. |
@@ -82,7 +83,9 @@ Copy [`.env.example`](.env.example) to `.env`. Never commit `.env`.
 
 With billing on, a public deployment (a non-localhost `PUBLIC_BASE_URL`, or any live Stripe key) refuses to start unless `PUBLIC_BASE_URL`, `TURNSTILE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SMTP_HOST` and a non-default `HOST_AUTH_SECRET` are all set. Local development on localhost with a test key starts with warnings.
 
-**Self-hosting:** set `BILLING_MODE=off` (or leave `STRIPE_SECRET_KEY` empty) to run Murmi exactly as before: no sign-in for hosts, all features, any model, no usage limits. Billing details for operators are in [`docs/billing-runbook.md`](docs/billing-runbook.md).
+**Retention:** with billing on, each session is deleted with all its content (transcript, cards, votes, participants, results and reports) when its plan's retention ends: Free 48 hours and Community 90 days after creation. Pro, Organisation, Partner and Event Pass sessions are never deleted. An upgrade extends retention; a downgrade or lapse never shortens it. Sessions that are live or recording are skipped until they end. The first start with enforcement gives every existing session a fresh countdown from that moment, so nothing is deleted on deploy.
+
+**Self-hosting:** set `BILLING_MODE=off` (or leave `STRIPE_SECRET_KEY` empty) to run Murmi exactly as before: no sign-in for hosts, all features, any model, no usage limits, and no automatic deletion unless you set `SESSION_RETENTION_ENFORCED=1`. Billing details for operators are in [`docs/billing-runbook.md`](docs/billing-runbook.md).
 
 Production microphone access on phones needs HTTPS. After deploying the backend (see [`deploy.sh`](deploy.sh)), run [`setup-https.sh`](setup-https.sh) with your domain.
 

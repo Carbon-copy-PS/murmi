@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import base64
 import binascii
 import os
@@ -32,7 +33,14 @@ from .reporting import (
     narrative_evidence,
 )
 from .accounts import accounts, public_base_url
-from .entitlements import billing_enabled, retention_expiry, session_entitlements, set_account_state_provider
+from .entitlements import (
+    billing_enabled,
+    entitlements_for,
+    retention_enforced,
+    retention_expiry,
+    session_entitlements,
+    set_account_state_provider,
+)
 from .metering import DebitResult, SynthesisRateLimiter, ledger, synthesis_limiter
 from .plans import PUBLIC_PLAN_ORDER, event_pass_public, get_plan, pcm16_seconds, plan_public
 from .routes_billing import cookie_host_id, router as billing_router
@@ -43,6 +51,7 @@ load_dotenv()
 db = Database()
 accounts.attach_db(db)
 sessions = SessionManager(ttl_seconds=None)
+_log = logging.getLogger(__name__)
 transcription = TranscriptionService()
 analysis = AnalysisService()
 
@@ -426,15 +435,127 @@ async def drop_session(session_id: str):
     auto_play_tasks.pop(session_id, None)
 
 
-async def purge_expired_sessions():
-    # Session data is retained indefinitely — nothing is ever purged.
-    return
+PURGE_BATCH_SIZE = 200
+
+
+def _session_is_live(session_id: str) -> bool:
+    """A session with someone connected, or a microphone recording, is never purged."""
+    if session_id in recording_streams:
+        return True
+    session = sessions.get(session_id)
+    return bool(session and session.participants)
+
+
+def _retention_floor(row: dict, now: datetime) -> Optional[float]:
+    """The earliest moment this session may be deleted under the rules as they stand now.
+
+    None means never. Event-pass sessions are unlimited. For an owned session with billing
+    on, the owner's current plan is checked too, so a missed upgrade hook can never let a
+    Pro, Organisation or Partner session be deleted. Otherwise the stored expiry stands.
+    """
+    source = row.get("entitlement_source") or ""
+    if source.startswith("pass:"):
+        return None
+    created = row.get("created_at") or 0.0
+    owner = row.get("owner_host_id")
+    if billing_enabled() and owner:
+        state = accounts.state(owner, now)
+        if state is not None:
+            days = entitlements_for(state, now).retention_days
+            if days is None:
+                return None
+            return created + days * 86400
+    return created
+
+
+async def purge_expired_sessions(now: datetime | None = None) -> int:
+    """Delete sessions whose retention has ended, with all their content.
+
+    Runs only when retention is enforced (billing on, or SESSION_RETENTION_ENFORCED=1).
+    Live or recording sessions are skipped. Logs the count only.
+    """
+    if not retention_enforced():
+        return 0
+    if db.enabled and not _retention_state["ready"]:
+        # The one-time fresh countdown has not been confirmed; deleting now could
+        # remove sessions on deploy, so wait for a successful startup step.
+        return 0
+    now = now or datetime.now(timezone.utc)
+    now_ts = now.timestamp()
+    deleted = 0
+    if db.enabled:
+        skipped: set[str] = set()
+        while True:
+            rows = await db.expired_sessions(now, PURGE_BATCH_SIZE, skipped)
+            if not rows:
+                break
+            batch = []
+            for row in rows:
+                session_id = row["id"]
+                if _session_is_live(session_id):
+                    skipped.add(session_id)
+                    continue
+                floor = _retention_floor(row, now)
+                if floor is None or floor > now_ts:
+                    keep_until = floor if floor is not None else (
+                        (row.get("created_at") or now_ts) + NEVER_EXPIRES_SECONDS
+                    )
+                    await db.raise_session_expiry(
+                        session_id, datetime.fromtimestamp(keep_until, timezone.utc)
+                    )
+                    live_copy = sessions.get(session_id)
+                    if live_copy is not None and (live_copy.expires_at or 0) < keep_until:
+                        live_copy.expires_at = keep_until
+                    continue
+                batch.append(session_id)
+            if batch:
+                gone = await db.delete_expired_sessions(batch, now)
+                deleted += len(gone)
+                for session_id in gone:
+                    await drop_session(session_id)
+            if len(rows) < PURGE_BATCH_SIZE:
+                break
+    else:
+        for session_id, session in list(sessions.sessions.items()):
+            if session.expires_at is None or session.expires_at >= now_ts:
+                continue
+            if _session_is_live(session_id):
+                continue
+            await drop_session(session_id)
+            deleted += 1
+    if deleted:
+        _log.info("Retention purge deleted %d expired session(s)", deleted)
+        print(f"Retention purge: deleted {deleted} expired session(s)")
+    return deleted
+
+
+_retention_state = {"ready": False}
+
+
+async def grandfather_retention() -> None:
+    """One-time fresh countdown for sessions that existed before deletion was enforced."""
+    if not retention_enforced() or not db.enabled:
+        return
+    try:
+        result = await db.grandfather_retention()
+    except Exception as exc:
+        print(f"Retention countdown step failed ({type(exc).__name__}); purge stays off")
+        return
+    _retention_state["ready"] = True
+    if result is not None:
+        print(
+            "Retention: fresh countdown applied to "
+            f"{result['short']} short-retention and {result['long']} 90-day session(s)"
+        )
 
 
 async def purge_loop():
     while True:
         await asyncio.sleep(SESSION_PURGE_INTERVAL_SECONDS)
-        await purge_expired_sessions()
+        try:
+            await purge_expired_sessions()
+        except Exception as exc:
+            print(f"Retention purge failed: {type(exc).__name__}")
 
 
 VOTING_WATCH_INTERVAL_SECONDS = 30
@@ -572,6 +693,8 @@ async def lifespan(_app: FastAPI):
         if connected:
             await accounts.restore()
             await billing.restore_applications()
+            # Before hydrating, so in-memory copies carry the fresh countdown.
+            await grandfather_retention()
             loaded = await db.load_active_sessions()
             for data in loaded:
                 sessions.hydrate(data)
@@ -708,6 +831,9 @@ async def create_session(request: Request, req: CreateSessionRequest = CreateSes
         session.expires_at = (
             expiry if expiry is not None else session.created_at + NEVER_EXPIRES_SECONDS
         )
+    elif retention_enforced():
+        # Self-host opt-in (SESSION_RETENTION_ENFORCED=1): SESSION_TTL_HOURS applies.
+        session.expires_at = session.created_at + db.ttl_seconds
     if quality == "enhanced" and not (
         ent.features.enhanced_analysis and _enhanced_analysis_enabled()
     ):
