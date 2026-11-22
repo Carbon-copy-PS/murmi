@@ -825,7 +825,8 @@
           "Co-hosts with mic handover",
           "Facilitator review before voting",
           "Transcript, votes and data export",
-          "Enhanced analysis and unlimited retention"
+          "Enhanced analysis",
+          "Unlimited session retention"
         ]
       },
       "organisation": {
@@ -887,7 +888,7 @@
         "retention": "Session and report retention",
         "history": "Organiser account and session history",
         "pdfExport": "Report export (PDF)",
-        "dataExport": "Transcript, votes and data export (TXT, JSON, CSV)",
+        "dataExport": "Transcript, votes and data export (JSON, CSV)",
         "presenter": "Big-screen / presenter mode",
         "cohosts": "Co-hosts: co-facilitator controls rounds and reports, mic handover",
         "review": "Facilitator review: approve or edit cards before voting",
@@ -924,11 +925,11 @@
       },
       "enhanced": {
         "q": "What is Enhanced analysis?",
-        "a": "Pro and Organisation can switch a session to Enhanced analysis, which uses a stronger model for claims and synthesis. Enhanced minutes count double against your allowance, so minutes stay the only unit you see."
+        "a": "Enhanced analysis is coming to Pro and Organisation. You will be able to switch a session to a stronger model for claims and synthesis. Enhanced minutes will count double against your allowance, so minutes stay the only unit you see."
       },
       "parallel": {
         "q": "Can I run parallel rooms?",
-        "a": "Organisation lets you run breakout rooms side by side and bring them together in a cross-room synthesis. Each room uses its own discussion time."
+        "a": "Organisation will let you run breakout rooms side by side and bring them together in a cross-room synthesis. Each room will use its own discussion time."
       },
       "cancel": {
         "q": "How do I cancel?",
@@ -963,7 +964,8 @@
       "network": "Could not reach the server. Try again.",
       "unknown": "Something went wrong. Try again.",
       "existing_subscription": "Your plan is set up for you by the Murmi team, so it cannot be changed here. Contact us to change it."
-    }
+    },
+    "comingSoon": "Coming soon"
   },
   "dashboard": {
     "yourPlan": "Your plan",

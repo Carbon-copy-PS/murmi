@@ -825,7 +825,8 @@
           "Co-host con passaggio del microfono",
           "Revisione della conduzione prima del voto",
           "Esportazione di trascrizione, voti e dati",
-          "Analisi avanzata e conservazione illimitata"
+          "Analisi avanzata",
+          "Conservazione illimitata"
         ]
       },
       "organisation": {
@@ -887,7 +888,7 @@
         "retention": "Conservazione di sessioni e report",
         "history": "Account organizzatore e cronologia delle sessioni",
         "pdfExport": "Esportazione del report (PDF)",
-        "dataExport": "Esportazione di trascrizione, voti e dati (TXT, JSON, CSV)",
+        "dataExport": "Esportazione di trascrizione, voti e dati (JSON, CSV)",
         "presenter": "Modalità grande schermo / presentazione",
         "cohosts": "Co-host: il co-facilitatore gestisce turni e report, passaggio del microfono",
         "review": "Revisione: approva o modifica le schede prima del voto",
@@ -924,11 +925,11 @@
       },
       "enhanced": {
         "q": "Che cos'è l'analisi avanzata?",
-        "a": "Con Pro e Organisation puoi passare una sessione all'analisi avanzata, che usa un modello più potente per affermazioni e sintesi. Questi minuti contano doppio, così i minuti restano l'unica unità che vedi."
+        "a": "L'analisi avanzata arriverà per Pro e Organisation. Potrai passare una sessione a un modello più potente per affermazioni e sintesi. Questi minuti conteranno doppio, così i minuti restano l'unica unità che vedi."
       },
       "parallel": {
         "q": "Posso usare stanze in parallelo?",
-        "a": "Con Organisation puoi far lavorare sottogruppi in parallelo e riunirli in una sintesi tra stanze. Ogni stanza usa il proprio tempo di discussione."
+        "a": "Con Organisation potrai far lavorare sottogruppi in parallelo e riunirli in una sintesi tra stanze. Ogni stanza userà il proprio tempo di discussione."
       },
       "cancel": {
         "q": "Come disdico?",
@@ -963,7 +964,8 @@
       "network": "Impossibile raggiungere il server. Riprova.",
       "unknown": "Qualcosa è andato storto. Riprova.",
       "existing_subscription": "Il tuo piano è configurato per te dal team Murmi e non può essere modificato qui. Contattaci per cambiarlo."
-    }
+    },
+    "comingSoon": "Prossimamente"
   },
   "dashboard": {
     "yourPlan": "Il tuo piano",

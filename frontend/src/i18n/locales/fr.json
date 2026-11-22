@@ -825,7 +825,8 @@
           "Co-animateurs avec passage du micro",
           "Relecture par l'animation avant le vote",
           "Export de la transcription, des votes et des données",
-          "Analyse avancée et conservation illimitée"
+          "Analyse avancée",
+          "Conservation illimitée"
         ]
       },
       "organisation": {
@@ -887,7 +888,7 @@
         "retention": "Conservation des sessions et rapports",
         "history": "Compte organisateur et historique des sessions",
         "pdfExport": "Export du rapport (PDF)",
-        "dataExport": "Export de la transcription, des votes et des données (TXT, JSON, CSV)",
+        "dataExport": "Export de la transcription, des votes et des données (JSON, CSV)",
         "presenter": "Mode grand écran / présentation",
         "cohosts": "Co-animateurs : pilotage des tours et des rapports, passage du micro",
         "review": "Relecture : approuver ou modifier les cartes avant le vote",
@@ -924,11 +925,11 @@
       },
       "enhanced": {
         "q": "Qu'est-ce que l'analyse avancée ?",
-        "a": "Avec Pro et Organisation, vous pouvez passer une session en analyse avancée, qui utilise un modèle plus puissant pour les affirmations et la synthèse. Ces minutes comptent double, pour que les minutes restent la seule unité affichée."
+        "a": "L'analyse avancée arrive pour Pro et Organisation. Vous pourrez passer une session sur un modèle plus puissant pour les affirmations et la synthèse. Ces minutes compteront double, pour que les minutes restent la seule unité affichée."
       },
       "parallel": {
         "q": "Puis-je animer des salles en parallèle ?",
-        "a": "Organisation permet de faire tourner des sous-groupes côte à côte et de les réunir dans une synthèse entre salles. Chaque salle utilise son propre temps de discussion."
+        "a": "Organisation permettra de faire tourner des sous-groupes côte à côte et de les réunir dans une synthèse entre salles. Chaque salle utilisera son propre temps de discussion."
       },
       "cancel": {
         "q": "Comment résilier ?",
@@ -963,7 +964,8 @@
       "network": "Impossible de joindre le serveur. Réessayez.",
       "unknown": "Une erreur s'est produite. Réessayez.",
       "existing_subscription": "Votre forfait est configuré pour vous par l'équipe Murmi et ne peut pas être modifié ici. Contactez-nous pour le changer."
-    }
+    },
+    "comingSoon": "Bientôt disponible"
   },
   "dashboard": {
     "yourPlan": "Votre forfait",

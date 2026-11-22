@@ -825,7 +825,8 @@
           "Co-Hosts mit Mikrofonübergabe",
           "Prüfung durch die Moderation vor der Abstimmung",
           "Export von Transkript, Stimmen und Daten",
-          "Erweiterte Analyse und unbegrenzte Aufbewahrung"
+          "Erweiterte Analyse",
+          "Unbegrenzte Aufbewahrung"
         ]
       },
       "organisation": {
@@ -887,7 +888,7 @@
         "retention": "Aufbewahrung von Sitzungen und Berichten",
         "history": "Konto und Sitzungsverlauf",
         "pdfExport": "Berichtsexport (PDF)",
-        "dataExport": "Export von Transkript, Stimmen und Daten (TXT, JSON, CSV)",
+        "dataExport": "Export von Transkript, Stimmen und Daten (JSON, CSV)",
         "presenter": "Grossbildschirm- / Präsentationsmodus",
         "cohosts": "Co-Hosts: Co-Moderation steuert Runden und Berichte, Mikrofonübergabe",
         "review": "Prüfung durch die Moderation: Karten vor der Abstimmung freigeben oder bearbeiten",
@@ -924,11 +925,11 @@
       },
       "enhanced": {
         "q": "Was ist die erweiterte Analyse?",
-        "a": "Mit Pro und Organisation kannst du eine Sitzung auf die erweiterte Analyse umstellen, die ein stärkeres Modell für Aussagen und Synthese nutzt. Diese Minuten zählen doppelt, sodass Minuten die einzige Einheit bleiben, die du siehst."
+        "a": "Die erweiterte Analyse kommt für Pro und Organisation. Du wirst eine Sitzung auf ein stärkeres Modell für Aussagen und Synthese umstellen können. Diese Minuten werden doppelt zählen, sodass Minuten die einzige Einheit bleiben, die du siehst."
       },
       "parallel": {
         "q": "Kann ich parallele Räume nutzen?",
-        "a": "Mit Organisation laufen Breakout-Räume nebeneinander und werden in einer raumübergreifenden Synthese zusammengeführt. Jeder Raum verbraucht seine eigene Diskussionszeit."
+        "a": "Mit Organisation werden Breakout-Räume nebeneinander laufen und in einer raumübergreifenden Synthese zusammengeführt. Jeder Raum wird seine eigene Diskussionszeit verbrauchen."
       },
       "cancel": {
         "q": "Wie kündige ich?",
@@ -963,7 +964,8 @@
       "network": "Der Server ist nicht erreichbar. Versuche es erneut.",
       "unknown": "Etwas ist schiefgelaufen. Versuche es erneut.",
       "existing_subscription": "Dein Plan wird vom Murmi-Team für dich eingerichtet und kann hier nicht geändert werden. Kontaktiere uns, um ihn zu ändern."
-    }
+    },
+    "comingSoon": "Demnächst"
   },
   "dashboard": {
     "yourPlan": "Dein Plan",
