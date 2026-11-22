@@ -72,6 +72,14 @@ Copy [`.env.example`](.env.example) to `.env`. Never commit `.env`.
 | `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database connection. Defaults are local-dev only. |
 | `SESSION_TTL_HOURS` | How long a session and its content live before deletion (default 48). |
 | `SESSION_PURGE_INTERVAL_MINUTES` | How often expired sessions are swept. |
+| `BILLING_MODE` | `off` keeps the open self-host behaviour: no account needed, every feature, no metering. `on` enables organiser accounts, plans and metering (needs Postgres, one backend worker). When unset, billing is on if and only if `STRIPE_SECRET_KEY` is set. |
+| `STRIPE_SECRET_KEY` | Stripe API key (`sk_...` placeholder here; keep the real one in `.env`). Setting it turns billing on unless `BILLING_MODE=off`. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret (`whsec_...`) of the webhook endpoint `/api/stripe/webhook`. Without it the endpoint refuses every event. |
+| `PUBLIC_BASE_URL` | Public origin of the app (for example `https://murmi.example.org`). Used for Checkout and portal return URLs and links in mails. |
+| `ADMIN_TOKEN` | Long random secret for `/api/admin/*` and the `/admin` page. Empty = those routes answer 404. |
+| `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret for sign-up and the partner form. Empty skips the check (development only). |
+
+**Self-hosting:** set `BILLING_MODE=off` (or leave `STRIPE_SECRET_KEY` empty) to run Murmi exactly as before: no sign-in for hosts, all features, any model, no usage limits. Billing details for operators are in [`docs/billing-runbook.md`](docs/billing-runbook.md).
 
 Production microphone access on phones needs HTTPS. After deploying the backend (see [`deploy.sh`](deploy.sh)), run [`setup-https.sh`](setup-https.sh) with your domain.
 

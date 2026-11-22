@@ -6,7 +6,8 @@ Operational notes for Murmi's Stripe billing. Everything here is done by an oper
 
 | Name | Purpose |
 | --- | --- |
-| `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe access. Empty secret key means `BILLING_MODE=off`. |
+| `BILLING_MODE` | `off` keeps the open self-host behaviour (no accounts, all features, no metering). `on` requires Postgres and a single backend worker. When unset, billing is on if and only if `STRIPE_SECRET_KEY` is set. |
+| `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe access. With `BILLING_MODE` unset, an empty secret key means billing off. |
 | `PUBLIC_BASE_URL` | Return URLs for Checkout and the portal, and links in mails. |
 | `ADMIN_TOKEN` | Bearer secret for `/api/admin/*` and the `/admin` page (shown there as "Admin key"). When empty, every `/api/admin/*` route answers 404. Use a long random value. |
 | `OPS_ALERT_EMAIL` | Inbox for nonprofit applications, partner enquiries, disputes and failed coupon applications. |
@@ -91,3 +92,13 @@ curl -s -X POST localhost:8000/api/admin/debit \
 - A recording that sends no audio for `STREAM_IDLE_TIMEOUT_SECONDS` (default 120) loses its stream; to test grace, start the microphone and debit within that time.
 - The UTC-day spend estimate and the per-account daily cap only count stream debits.
 - Undo by resetting the period (`invoice.paid`) or by editing the counters in Postgres; there is no credit endpoint.
+
+## Retention: Free 48 h is recorded, not enforced
+
+Each session gets `expires_at` from the owner's plan at creation (Free 48 h, Community 90 days, Pro and Organisation unlimited, Event Pass sessions unlimited), and upgrades extend it, never shorten it. Nothing deletes data when it passes: `purge_expired` (database) and `purge_expired_sessions` (memory) are deliberate no-ops, so a lapsed or cancelled plan never causes data loss. If deletion is introduced later it must be a separate, announced change.
+
+## Scenario suite and sandbox checks
+
+`backend/tests/test_billing_scenarios.py` walks the seven end-to-end stories (trial abuse, upgrade mid-session, cancel at period end, failed payment grace, limit-grace-pause-upgrade, return after checkout, participants never see billing) with a fake Stripe gateway and a frozen clock. Run it with the rest: `backend/.venv/bin/python -m unittest discover -s backend/tests -t .`.
+
+Before going live, repeat against the Stripe sandbox with `stripe listen` running: card `4242 4242 4242 4242` succeeds, `4000 0000 0000 9995` declines (Checkout shows the error, the account stays unchanged), `4000 0025 0000 3155` asks for 3-D Secure, then use the portal to upgrade, downgrade, cancel and change the payment method, run `stripe trigger invoice.payment_failed`, and buy and refund an Event Pass from the Dashboard. The webhook secret printed by `stripe listen` must be the one in `STRIPE_WEBHOOK_SECRET`, otherwise every event is answered 400.
