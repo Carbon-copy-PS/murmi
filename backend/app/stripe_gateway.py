@@ -205,6 +205,8 @@ class LiveStripeGateway:
             "billing_address_collection": "auto",
             "metadata": {**metadata, **({"plan": plan} if plan else {})},
             "integration_identifier": INTEGRATION_IDENTIFIER,
+            # Prices are CHF everywhere: no Adaptive Pricing conversion to the buyer's local currency.
+            "adaptive_pricing": {"enabled": False},
             # No payment_method_types: Dashboard settings decide (cards, wallets, Link, TWINT).
         }
         if expires_at:
