@@ -291,13 +291,19 @@ class AnnualCheckoutTests(StripeBillingBase):
         self.assertEqual(row.seconds_used, 600)  # a proration invoice opens no allowance
         self.assertEqual(row.term_start, switch)
         self.assertEqual(self.me()["billingInterval"], "yearly")
-        # Still inside the old month, and after it while the new term's first window
-        # (which began before the old month ended) runs: usage carries over.
-        for moment in (switch + timedelta(hours=2), old_end + timedelta(hours=1),
-                       billing.add_months(switch, 1) - timedelta(hours=1)):
+        # Inside the old month: usage carries over.
+        for moment in (switch + timedelta(hours=2), old_end - timedelta(hours=1)):
             self.assertEqual(asyncio.run(billing.roll_yearly_windows(moment)), 0, moment)
             self.assertEqual(row.seconds_used, 600)
-        # The first full window of the new term: a fresh monthly allowance, once.
+        # The old month ends: a partial window up to the term's next boundary.
+        self.assertEqual(asyncio.run(billing.roll_yearly_windows(old_end + timedelta(hours=1))), 1)
+        self.assertEqual((row.period_start, row.period_end), (old_end, billing.add_months(switch, 1)))
+        self.assertEqual(row.seconds_used, 0)
+        row.seconds_used = 300
+        self.assertEqual(asyncio.run(billing.roll_yearly_windows(
+            billing.add_months(switch, 1) - timedelta(hours=1))), 0)
+        self.assertEqual(row.seconds_used, 300)
+        # Then the term's own monthly windows, once each.
         first_full = billing.add_months(switch, 1) + timedelta(minutes=1)
         self.assertEqual(asyncio.run(billing.roll_yearly_windows(first_full)), 1)
         self.assertEqual(row.seconds_used, 0)
@@ -312,6 +318,35 @@ class AnnualCheckoutTests(StripeBillingBase):
         self.assertIsNone(row.term_end)
         self.assertEqual(row.seconds_used, 0)
         self.assertEqual(row.plan_id, "pro")
+
+    def test_switch_on_day_29_resets_at_the_old_period_end_then_monthly(self):
+        """R-I1: a paid switch late in the month must not leave one allowance for ~59
+        days: reset at the old period end, then on the term's monthly boundaries."""
+        host_id = self.signup()
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=29)
+        self.subscribe("pro", start=start, end=start + timedelta(days=30))
+        row = accounts.subscriptions[host_id]
+        old_end = row.period_end
+        row.seconds_used = 719 * 60
+        switch = start + timedelta(days=29)
+        sub = make_sub("sub_1", f"cus_{host_id}", "murmi_pro_yearly", start=switch, end=switch + YEAR)
+        sub["latest_invoice"] = {"id": "in_sw", "status": "paid", "billing_reason": "subscription_update"}
+        self.gw.subscriptions["sub_1"] = sub
+        asyncio.run(billing.apply_stripe_state(host_id, sub, switch))
+        self.assertEqual(row.seconds_used, 719 * 60)
+        self.assertEqual(asyncio.run(billing.roll_yearly_windows(old_end - timedelta(minutes=5))), 0)
+        resets = []
+        moment = old_end + timedelta(minutes=1)
+        while moment < switch + timedelta(days=95):
+            row.seconds_used = 100
+            if asyncio.run(billing.roll_yearly_windows(moment)):
+                resets.append(row.period_start)
+                self.assertEqual(row.seconds_used, 0)
+            moment += timedelta(hours=6)
+        boundaries = [billing.add_months(switch, k) for k in (1, 2, 3)]
+        self.assertEqual(resets, [old_end] + boundaries)  # each once, none doubled
+        gaps = [(b - a).days for a, b in zip(resets, resets[1:])]
+        self.assertTrue(all(g <= 31 for g in [(resets[0] - start).days] + gaps), gaps)
 
     def test_unpaid_switch_to_yearly_never_resets(self):
         """I2: Community monthly -> Pro yearly with the upgrade invoice unpaid keeps the

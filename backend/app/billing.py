@@ -1367,11 +1367,13 @@ async def roll_yearly_windows(now: datetime) -> int:
         if current_end is not None and now < current_end:
             continue  # the current window (possibly the pre-switch month) is still open
         start, end = allowance_window(row.term_start, row.term_end, now)
-        # Never open a window that began before the current one ended: after a Portal
-        # monthly -> yearly switch, usage carries over until the first full window of
-        # the new term (no extra allowance for the overlap).
-        if start is None or (current_end is not None and start < current_end):
+        if start is None:
             continue
+        if current_end is not None and start < current_end:
+            # After a paid Portal monthly -> yearly switch the old month ends inside the
+            # term's first window: open the partial window from the old month's end to
+            # the term's next monthly boundary, so allowances still reset monthly.
+            start = current_end
         ledger.reset_period(host_id, start, end)
         await _persist_sub(row)
         await _after_activation(host_id)
