@@ -51,7 +51,7 @@ body {
 /* ===== Murmi landing page ===== */
 #root:has(.ls),
 #root:has(.about-page),
-#root:has(.legal-page),
+#root:has(.legal-page) { max-width: none; }
 
 .ls {
   --ls-blue: #0200DD;
