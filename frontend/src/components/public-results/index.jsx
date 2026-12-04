@@ -6,6 +6,7 @@ import ResultsPanel from '../ResultsPanel'
 import ThemeToggle from '../ThemeToggle'
 import FinalReportPage from '../final-report/FinalReportPage'
 import { getReportCopy } from '../final-report/report-copy'
+import { apiUrl } from '../../utils/api-origin'
 
 const POLL_INTERVAL_MS = 8000
 
@@ -42,7 +43,7 @@ export default function PublicResults({ publicId }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/public/results/${encodeURIComponent(publicId)}`)
+      const res = await fetch(apiUrl(`/api/public/results/${encodeURIComponent(publicId)}`))
       if (res.status === 404) {
         setStatus('notfound')
         return
