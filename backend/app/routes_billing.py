@@ -642,26 +642,39 @@ class PartnerRequest(BaseModel):
 
 
 @admin_router.get("/nonprofit")
-async def admin_nonprofit_list(status: str = "pending"):
-    """Pending applications, oldest first. `?status=all` appends decided ones, newest first."""
+async def admin_nonprofit_list(status: str = "pending", page: int = 1, pageSize: int = 25):
+    """Applications, paginated on the server.
+
+    `status=pending` (default): pending, oldest first. `status=decided`: approved or
+    rejected, newest decision first. `status=all`: pending first, then decided.
+    """
     pending = sorted(
         (a for a in billing.applications.values() if a.status == "pending"),
         key=lambda a: a.created_at,
     )
-    decided = []
-    if status == "all":
-        decided = sorted(
-            (a for a in billing.applications.values() if a.status != "pending"),
-            key=lambda a: a.reviewed_at or a.created_at, reverse=True,
-        )
+    decided = sorted(
+        (a for a in billing.applications.values() if a.status != "pending"),
+        key=lambda a: a.reviewed_at or a.created_at, reverse=True,
+    )
+    if status == "decided":
+        rows = decided
+    elif status == "all":
+        rows = pending + decided
+    else:
+        rows = pending
+    page_size = max(1, min(int(pageSize), 100))
+    total = len(rows)
+    pages = max(1, -(-total // page_size))
+    page = max(1, min(int(page), pages))
+    start = (page - 1) * page_size
     items = []
-    for application in pending + decided:
+    for application in rows[start:start + page_size]:
         host = accounts.get(application.host_id)
         items.append({**_application_payload(application), "hostId": application.host_id,
                       "email": host.email if host else None,
                       "reviewedAt": application.reviewed_at.isoformat() if application.reviewed_at else None,
                       "reviewerNote": application.reviewer_note})
-    return {"applications": items}
+    return {"applications": items, "total": total, "page": page, "pageSize": page_size, "pages": pages}
 
 
 @admin_router.post("/nonprofit/{application_id}/decision")

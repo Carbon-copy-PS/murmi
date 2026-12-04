@@ -839,6 +839,10 @@
       "billing_off": "Die Abrechnung ist auf diesem Server ausgeschaltet.",
       "billing_unavailable": "Stripe ist auf diesem Server nicht eingerichtet.",
       "too_many_attempts": "Zu viele Versuche. Warte 15 Minuten und versuche es dann erneut."
+    },
+    "pager": {
+      "range": "{{from}}–{{to}} von {{total}}",
+      "perPage": "Pro Seite"
     }
   },
   "nav": {

@@ -37,6 +37,31 @@
 .admin-page code { font-size: 0.82rem; overflow-wrap: anywhere; }
 .admin-page input,
 .admin-page select { width: 100%; min-width: 0; }
+
+/* Native selects render with platform chrome (arrow flush to the edge, a different
+   font size and height from text inputs). Draw our own chevron with currentColor so it
+   follows the theme, and match the inputs' box. */
+.admin-page select {
+  -webkit-appearance: none;
+  appearance: none;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+  padding: 0.7rem 2.6rem 0.7rem 1rem;
+  cursor: pointer;
+  background-color: var(--ds-surface);
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 1.25rem) calc(50% + 1px),
+    calc(100% - 0.95rem) calc(50% + 1px);
+  background-size: 0.32rem 0.32rem, 0.32rem 0.32rem;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+.admin-page select::-ms-expand { display: none; }
+.admin-page input:not([type="checkbox"]) { font: inherit; font-size: 1rem; line-height: 1.4; }
 .admin-page input[type="checkbox"] { width: auto; }
 
 .admin-muted { font-size: 0.85rem; color: var(--ds-text-muted); }
@@ -123,7 +148,14 @@
   padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--ds-border);
 }
-.admin-brand { display: flex; flex-direction: column; gap: 0.1rem; }
+.admin-brand { display: flex; align-items: center; gap: 0.85rem; min-width: 0; }
+.admin-logo { display: inline-flex; align-items: center; gap: 0.55rem; }
+.admin-logo img { width: 32px; height: 32px; border-radius: 9px; flex: none; }
+.admin-logo-name { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; color: var(--ds-text); }
+.admin-logo-link { display: inline-flex; border-radius: 10px; text-decoration: none; }
+.admin-logo-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.admin-brand-divider { width: 1px; align-self: stretch; min-height: 1.6rem; background: var(--ds-border); }
+.admin-login-intro .admin-logo { margin-bottom: 0.5rem; }
 .admin-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; min-width: 0; }
 .admin-signed-in { font-size: 0.85rem; color: var(--ds-text-muted); overflow-wrap: anywhere; }
 
@@ -281,7 +313,17 @@ td .admin-badge:not(:first-child) { margin-left: 0.4rem; }
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.75rem;
 }
-.admin-pager { display: flex; align-items: center; justify-content: center; gap: 0.75rem; }
+.admin-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding-top: 0.25rem;
+}
+.admin-pager-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.admin-pager-size { display: inline-flex; align-items: center; gap: 0.5rem; }
+.admin-page .admin-pager-size select { width: auto; padding-top: 0.4rem; padding-bottom: 0.4rem; font-size: 0.9rem; }
 
 .admin-accounts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
 .admin-accounts.has-detail { grid-template-columns: minmax(0, 1fr) minmax(340px, 440px); }

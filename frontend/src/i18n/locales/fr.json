@@ -839,6 +839,10 @@
       "billing_off": "La facturation est désactivée sur ce serveur.",
       "billing_unavailable": "Stripe n'est pas configuré sur ce serveur.",
       "too_many_attempts": "Trop de tentatives. Attendez 15 minutes, puis réessayez."
+    },
+    "pager": {
+      "range": "{{from}}–{{to}} sur {{total}}",
+      "perPage": "Par page"
     }
   },
   "nav": {

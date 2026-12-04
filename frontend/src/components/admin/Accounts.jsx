@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { adminFetch, query } from './api'
 import { formatDate, formatNumber } from './format'
+import Pager from './Pager'
 import useAdminAction, { StatusLine } from './useAdminAction.jsx'
 
 const PLAN_FILTERS = ['free', 'community', 'pro', 'organisation', 'partner']
@@ -327,14 +328,15 @@ export default function Accounts({ onUnauthorized }) {
   const [filters, setFilters] = useState({ q: '', plan: '', status: '' })
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
   const [data, setData] = useState(null)
   const [selected, setSelected] = useState(null)
   const { error, run } = useAdminAction(onUnauthorized)
 
   const load = useCallback(async () => {
-    const result = await run(() => adminFetch('GET', `/accounts${query({ ...filters, page })}`))
+    const result = await run(() => adminFetch('GET', `/accounts${query({ ...filters, page, pageSize })}`))
     if (result) setData(result)
-  }, [filters, page, run])
+  }, [filters, page, pageSize, run])
 
   useEffect(() => { load() }, [load])
 
@@ -433,17 +435,12 @@ export default function Accounts({ onUnauthorized }) {
             </table>
           </div>
         )}
-        {data && data.pages > 1 && (
-          <div className="admin-pager">
-            <button type="button" className="btn sm" disabled={data.page <= 1} onClick={() => setPage(data.page - 1)}>
-              {t('admin.accounts.prev')}
-            </button>
-            <span className="admin-muted">{t('admin.accounts.page', { page: data.page, pages: data.pages })}</span>
-            <button type="button" className="btn sm" disabled={data.page >= data.pages} onClick={() => setPage(data.page + 1)}>
-              {t('admin.accounts.next')}
-            </button>
-          </div>
-        )}
+        <Pager
+          data={data}
+          onPage={setPage}
+          onPageSize={(size) => { setPageSize(size); setPage(1) }}
+          testId="admin-accounts-pager"
+        />
       </div>
       {selected && (
         <AccountDetail

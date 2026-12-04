@@ -839,6 +839,10 @@
       "billing_off": "此伺服器的計費已關閉。",
       "billing_unavailable": "此伺服器未設定 Stripe。",
       "too_many_attempts": "嘗試次數過多。請等候 15 分鐘後再試。"
+    },
+    "pager": {
+      "range": "第 {{from}}–{{to}} 筆，共 {{total}} 筆",
+      "perPage": "每頁"
     }
   },
   "nav": {

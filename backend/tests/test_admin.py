@@ -567,3 +567,45 @@ class AdminStartupCheckTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdminNonprofitPaginationTests(AdminBase):
+    def setUp(self):
+        super().setUp()
+        saved = dict(billing.applications)
+        billing.applications.clear()
+        self.addCleanup(lambda: (billing.applications.clear(), billing.applications.update(saved)))
+        base = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        for i in range(7):
+            billing.applications[f"p{i}"] = billing.NonprofitApplication(
+                id=f"p{i}", host_id="none", org_name=f"Pending {i}", registry_or_website="x",
+                intended_use="y", category="association", created_at=base + timedelta(hours=i))
+        for i in range(4):
+            billing.applications[f"d{i}"] = billing.NonprofitApplication(
+                id=f"d{i}", host_id="none", org_name=f"Decided {i}", registry_or_website="x",
+                intended_use="y", category="school", created_at=base,
+                status="approved" if i % 2 else "rejected", reviewed_at=base + timedelta(days=i))
+        self.assertEqual(self.login().status_code, 200)
+
+    def get(self, query):
+        r = self.admin.get(f"/api/admin/nonprofit{query}")
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def test_pending_pages_oldest_first(self):
+        first = self.get("?status=pending&page=1&pageSize=3")
+        self.assertEqual((first["total"], first["pages"], first["page"]), (7, 3, 1))
+        self.assertEqual([a["id"] for a in first["applications"]], ["p0", "p1", "p2"])
+        last = self.get("?status=pending&page=3&pageSize=3")
+        self.assertEqual([a["id"] for a in last["applications"]], ["p6"])
+
+    def test_decided_newest_first_and_page_clamped(self):
+        data = self.get("?status=decided&page=99&pageSize=2")
+        self.assertEqual((data["total"], data["pages"], data["page"]), (4, 2, 2))
+        self.assertEqual([a["id"] for a in data["applications"]], ["d1", "d0"])
+
+    def test_page_size_bounded(self):
+        data = self.get("?status=all&pageSize=1000")
+        self.assertEqual(data["pageSize"], 100)
+        self.assertEqual(data["total"], 11)
+        self.assertEqual(data["applications"][0]["id"], "p0")

@@ -839,6 +839,10 @@
       "billing_off": "Billing is off on this server.",
       "billing_unavailable": "Stripe is not configured on this server.",
       "too_many_attempts": "Too many attempts. Wait 15 minutes, then try again."
+    },
+    "pager": {
+      "range": "Showing {{from}}–{{to}} of {{total}}",
+      "perPage": "Per page"
     }
   },
   "nav": {

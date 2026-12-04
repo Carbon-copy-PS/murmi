@@ -1,23 +1,36 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { adminFetch } from './api'
+import { adminFetch, query } from './api'
+import Pager from './Pager'
 import { formatDate } from './format'
 import useAdminAction, { StatusLine } from './useAdminAction.jsx'
 
 export default function Applications({ onUnauthorized }) {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
-  const [applications, setApplications] = useState(null)
+  const [pendingData, setPendingData] = useState(null)
+  const [decidedData, setDecidedData] = useState(null)
+  const [pendingPage, setPendingPage] = useState({ page: 1, pageSize: 10 })
+  const [decidedPage, setDecidedPage] = useState({ page: 1, pageSize: 25 })
   const [notes, setNotes] = useState({})
   const [busy, setBusy] = useState('')
   const { error, message, run } = useAdminAction(onUnauthorized)
 
-  const load = useCallback(async () => {
-    const data = await run(() => adminFetch('GET', '/nonprofit?status=all'))
-    if (data) setApplications(data.applications)
-  }, [run])
+  const loadPending = useCallback(async () => {
+    const data = await run(() => adminFetch('GET', `/nonprofit${query({ status: 'pending', ...pendingPage })}`))
+    if (data) setPendingData(data)
+  }, [pendingPage, run])
 
-  useEffect(() => { load() }, [load])
+  const loadDecided = useCallback(async () => {
+    const data = await run(() => adminFetch('GET', `/nonprofit${query({ status: 'decided', ...decidedPage })}`))
+    if (data) setDecidedData(data)
+  }, [decidedPage, run])
+
+  const load = useCallback(() => { loadPending(); loadDecided() }, [loadPending, loadDecided])
+
+  useEffect(() => { loadPending() }, [loadPending])
+  useEffect(() => { loadDecided() }, [loadDecided])
+
 
   async function decide(id, approve) {
     setBusy(id)
@@ -29,8 +42,8 @@ export default function Applications({ onUnauthorized }) {
     if (done) load()
   }
 
-  const pending = (applications || []).filter((item) => item.status === 'pending')
-  const decided = (applications || []).filter((item) => item.status !== 'pending')
+  const pending = pendingData?.applications || []
+  const decided = decidedData?.applications || []
 
   return (
     <div className="admin-stack" data-testid="admin-applications">
@@ -39,7 +52,7 @@ export default function Applications({ onUnauthorized }) {
         <button type="button" className="btn sm" onClick={load}>{t('admin.refresh')}</button>
       </div>
       <StatusLine error={error} message={message} />
-      {applications && pending.length === 0 && <p className="admin-muted">{t('admin.none')}</p>}
+      {pendingData && pendingData.total === 0 && <p className="admin-muted">{t('admin.none')}</p>}
       <div className="admin-app-list">
         {pending.map((item) => (
           <article key={item.id} className="admin-card admin-application" data-testid="admin-application">
@@ -69,6 +82,12 @@ export default function Applications({ onUnauthorized }) {
           </article>
         ))}
       </div>
+      <Pager
+        data={pendingData}
+        onPage={(page) => setPendingPage((current) => ({ ...current, page }))}
+        onPageSize={(pageSize) => setPendingPage({ page: 1, pageSize })}
+        testId="admin-pending-pager"
+      />
 
       {decided.length > 0 && (
         <>
@@ -101,6 +120,12 @@ export default function Applications({ onUnauthorized }) {
               </tbody>
             </table>
           </div>
+          <Pager
+            data={decidedData}
+            onPage={(page) => setDecidedPage((current) => ({ ...current, page }))}
+            onPageSize={(pageSize) => setDecidedPage({ page: 1, pageSize })}
+            testId="admin-decided-pager"
+          />
         </>
       )}
     </div>

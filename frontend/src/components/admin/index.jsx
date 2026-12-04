@@ -43,7 +43,7 @@ function LoginScreen({ onSignedIn, unavailable }) {
       <div className="admin-login-top"><ThemeToggle /></div>
       <form className="admin-login-card" onSubmit={submit} data-testid="admin-login">
         <div className="admin-login-intro">
-          <p className="admin-eyebrow">Murmi</p>
+          <AdminLogo />
           <h1>{t('admin.login.title')}</h1>
           <p className="admin-muted">{t('admin.login.lead')}</p>
         </div>
@@ -98,6 +98,16 @@ function LoginScreen({ onSignedIn, unavailable }) {
   )
 }
 
+
+function AdminLogo() {
+  return (
+    <span className="admin-logo">
+      <img src="/favicon.svg" alt="" width={32} height={32} decoding="async" />
+      <span className="admin-logo-name">Murmi</span>
+    </span>
+  )
+}
+
 export default function AdminPage() {
   const { t } = useTranslation()
   // undefined: checking; null: signed out; object: the /me payload.
@@ -145,7 +155,10 @@ export default function AdminPage() {
     <main className="admin-page" data-testid="admin-page">
       <header className="admin-header">
         <div className="admin-brand">
-          <span className="admin-eyebrow">Murmi</span>
+          <a className="admin-logo-link" href="/" aria-label="Murmi">
+            <AdminLogo />
+          </a>
+          <span className="admin-brand-divider" aria-hidden="true" />
           <h1>{t('admin.title')}</h1>
         </div>
         <div className="admin-header-actions">
