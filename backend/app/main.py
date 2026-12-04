@@ -647,10 +647,40 @@ def effective_public_host() -> str:
     return (urlparse(public_base_url()).hostname or "").lower()
 
 
+def local_dev_flag() -> bool:
+    """MURMI_LOCAL_DEV=1: an explicit statement that this is a developer machine."""
+    return os.environ.get("MURMI_LOCAL_DEV", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def is_public_deployment() -> bool:
-    """Not local dev: the effective public host is not localhost, or Stripe runs on a
-    live key (a live key means real customers, whatever PUBLIC_BASE_URL says)."""
-    return _live_stripe_key() or not _is_local_host(effective_public_host())
+    """Not local dev. A live Stripe key always means public (real customers, whatever else
+    is set). Otherwise MURMI_LOCAL_DEV=1 means local, and else the effective public host
+    decides. An unset PUBLIC_BASE_URL with admin or billing configured is refused at
+    startup (see `_public_url_check`), so "unset means localhost" only applies to a
+    plain self-host or to an explicit local-dev machine."""
+    if _live_stripe_key():
+        return True
+    if local_dev_flag():
+        return False
+    return not _is_local_host(effective_public_host())
+
+
+def _public_url_check() -> None:
+    """With admin or billing configured, PUBLIC_BASE_URL is required unless MURMI_LOCAL_DEV=1.
+    Otherwise one missing variable would silently mark a server as local (no Secure admin
+    cookie, debit and dev tools on, no token or password minimums)."""
+    env = lambda name: os.environ.get(name, "").strip()  # noqa: E731
+    if env("PUBLIC_BASE_URL") or local_dev_flag():
+        return
+    configured = [name for name in ("ADMIN_EMAIL", "ADMIN_TOKEN") if env(name)]
+    if billing_enabled():
+        configured.append("billing")
+    if configured:
+        raise RuntimeError(
+            "Refusing to start: PUBLIC_BASE_URL is not set while " + ", ".join(configured)
+            + " is configured. Set PUBLIC_BASE_URL to the public origin, or MURMI_LOCAL_DEV=1 "
+            "on a developer machine."
+        )
 
 
 def _billing_config_problems() -> tuple[list[str], list[str]]:
@@ -709,6 +739,7 @@ def startup_safety_checks(db_enabled: bool, *, warn: bool = True) -> None:
             )
     if billing_enabled() and not db_enabled:
         raise RuntimeError("BILLING_MODE=on requires Postgres")
+    _public_url_check()
     _admin_safety_checks(warn=warn)
     secret = os.environ.get("HOST_AUTH_SECRET", "").strip()
     public_url = os.environ.get("PUBLIC_BASE_URL", "").strip().lower()

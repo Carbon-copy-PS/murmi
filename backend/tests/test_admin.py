@@ -23,6 +23,7 @@ from backend.tests.test_stripe_billing import StripeBillingBase
 EMAIL = "Admin@Murmi.test"
 PASSWORD = "test-admin-password-0123456789"
 CSRF = {"X-Murmi-Admin": "1"}
+GOOD_TOKEN = "0123456789abcdefghijklmnopqrstuvwxyz"
 SECRET_KEYS = ("password", "hash", "token", "secret")
 
 
@@ -285,6 +286,43 @@ class AdminSecurityReviewTests(AdminBase):
                 self.assertEqual(r.status_code, 200)
                 self.assertLess(time.monotonic() - started, 0.2)
 
+    def test_throttle_table_is_bounded_and_pruned_incrementally(self):
+        state = admin_auth.state
+        cap = admin_auth.ADMIN_THROTTLE_MAX_KEYS
+        now = state.clock()
+        for i in range(cap + 5_000):
+            admin_auth._note_failure(f"k{i}", now, global_count=False)
+        self.assertEqual(len(state.failures), cap)  # oldest-first eviction
+        self.assertNotIn("k0", state.failures)
+        self.assertIn(f"k{cap + 4_999}", state.failures)
+        # Inside the window, each check examines one entry, however many keys there are.
+        state.prune_steps = 0
+        for _ in range(100):
+            admin_auth._recent_failures("new-key", now + 1)
+        self.assertLessEqual(state.prune_steps, 100)
+        # Once the window has passed, one call drops the expired keys, then it is cheap again.
+        later = now + admin_auth.ADMIN_LOGIN_FAILURE_WINDOW_SECONDS + 1
+        admin_auth._note_failure("fresh", later, global_count=False)
+        state.prune_steps = 0
+        self.assertEqual(admin_auth._recent_failures("fresh", later), 1)
+        self.assertEqual(list(state.failures), ["fresh"])
+        self.assertLessEqual(state.prune_steps, cap + 1)
+        state.prune_steps = 0
+        admin_auth._recent_failures("fresh", later)
+        self.assertEqual(state.prune_steps, 1)
+        # A key holds at most the limit's worth of timestamps.
+        for _ in range(50):
+            admin_auth._note_failure("busy", later)
+        self.assertEqual(len(state.failures["busy"]), admin_auth.ADMIN_LOGIN_FAILURES_MAX)
+
+    def test_failed_logins_never_block_bearer(self):
+        with mock.patch.dict(os.environ, {"ADMIN_TOKEN": GOOD_TOKEN}):
+            for _ in range(5):
+                self.login(client=self.client, password="wrong")
+            self.assertEqual(self.login(client=self.client).status_code, 429)
+            r = self.client.get("/api/admin/me", headers={"Authorization": f"Bearer {GOOD_TOKEN}"})
+            self.assertEqual(r.status_code, 200)
+
     def test_bearer_failures_are_throttled_per_address(self):
         token = "t" * 40
         with mock.patch.dict(os.environ, {"ADMIN_TOKEN": token}):
@@ -451,7 +489,7 @@ class AdminStartupCheckTests(unittest.TestCase):
     PUBLIC = {"BILLING_MODE": "off", "STRIPE_SECRET_KEY": "", "WEB_CONCURRENCY": "",
               "PUBLIC_BASE_URL": "https://murmi.example", "HOST_AUTH_SECRET": "a-long-random-host-secret",
               "ADMIN_EMAIL": "admin@murmi.example", "ADMIN_PASSWORD": "x" * 32, "ADMIN_PASSWORD_HASH": "",
-              "ADMIN_TOKEN": ""}
+              "ADMIN_TOKEN": "", "MURMI_LOCAL_DEV": ""}
 
     def test_short_password_refused_on_public_deployment(self):
         with mock.patch.dict(os.environ, self.PUBLIC):
@@ -486,12 +524,41 @@ class AdminStartupCheckTests(unittest.TestCase):
             self.assertIn("ADMIN_TOKEN is shorter than 32", str(raised.exception))
             self.assertNotIn("short-token", str(raised.exception))
         with mock.patch.dict(os.environ, {**self.PUBLIC, "ADMIN_TOKEN": "t" * 32}):
+            with self.assertRaises(RuntimeError):  # long but too few distinct characters
+                startup_safety_checks(db_enabled=False)
+        with mock.patch.dict(os.environ, {**self.PUBLIC, "ADMIN_TOKEN": GOOD_TOKEN}):
             startup_safety_checks(db_enabled=False)
         with mock.patch.dict(os.environ, {**self.PUBLIC, "PUBLIC_BASE_URL": "http://localhost:5173",
                                           "ADMIN_TOKEN": "short-token"}):
             with mock.patch("builtins.print") as printed:
                 startup_safety_checks(db_enabled=False)
             self.assertIn("ADMIN_TOKEN is shorter than 32", " ".join(str(c.args) for c in printed.call_args_list))
+
+    def test_public_base_url_required_with_admin_or_billing(self):
+        unset = {**self.PUBLIC, "PUBLIC_BASE_URL": ""}
+        for extra in ({"ADMIN_EMAIL": "admin@murmi.example"},
+                      {"ADMIN_EMAIL": "", "ADMIN_TOKEN": GOOD_TOKEN},
+                      {"ADMIN_EMAIL": "", "BILLING_MODE": "on"}):
+            with mock.patch.dict(os.environ, {**unset, **extra}):
+                with self.assertRaises(RuntimeError) as raised:
+                    startup_safety_checks(db_enabled=True)
+                self.assertIn("PUBLIC_BASE_URL is not set", str(raised.exception))
+                with mock.patch.dict(os.environ, {"MURMI_LOCAL_DEV": "1"}), mock.patch("builtins.print"):
+                    startup_safety_checks(db_enabled=True)
+        with mock.patch.dict(os.environ, {**unset, "ADMIN_EMAIL": ""}):
+            startup_safety_checks(db_enabled=False)  # plain self-host: nothing to protect
+
+    def test_is_public_deployment_and_local_dev_flag(self):
+        from backend.app.main import is_public_deployment
+
+        with mock.patch.dict(os.environ, {**self.PUBLIC, "MURMI_LOCAL_DEV": ""}):
+            self.assertTrue(is_public_deployment())
+            with mock.patch.dict(os.environ, {"MURMI_LOCAL_DEV": "1"}):
+                self.assertFalse(is_public_deployment())
+                with mock.patch.dict(os.environ, {"STRIPE_SECRET_KEY": "sk_live_x"}):
+                    self.assertTrue(is_public_deployment())  # a live key always counts as public
+            with mock.patch.dict(os.environ, {"PUBLIC_BASE_URL": "http://localhost:5173"}):
+                self.assertFalse(is_public_deployment())
 
     def test_no_admin_email_means_no_admin_checks(self):
         with mock.patch.dict(os.environ, {**self.PUBLIC, "ADMIN_EMAIL": "", "ADMIN_PASSWORD": "x"}):

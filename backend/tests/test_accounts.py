@@ -542,8 +542,14 @@ PROD_ENV = {
 
 
 class StartupChecksTests(unittest.TestCase):
+    def setUp(self):
+        # Hermetic: .env may set MURMI_LOCAL_DEV=1 (local dev) and admin settings.
+        env = mock.patch.dict(os.environ, {"MURMI_LOCAL_DEV": "", "ADMIN_EMAIL": "", "ADMIN_TOKEN": ""})
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_billing_on_requires_postgres(self):
-        with mock.patch.dict(os.environ, {"BILLING_MODE": "on", "WEB_CONCURRENCY": "1"}):
+        with mock.patch.dict(os.environ, {"BILLING_MODE": "on", "WEB_CONCURRENCY": "1", "MURMI_LOCAL_DEV": "1"}):
             with self.assertRaises(RuntimeError) as raised:
                 startup_safety_checks(db_enabled=False)
             self.assertEqual(str(raised.exception), "BILLING_MODE=on requires Postgres")
@@ -579,7 +585,7 @@ class StartupChecksTests(unittest.TestCase):
         import io
 
         for url in (None, "", "http://localhost:5173", "http://127.0.0.1:8000"):
-            env = {"BILLING_MODE": "on", "HOST_AUTH_SECRET": "change-me"}
+            env = {"BILLING_MODE": "on", "HOST_AUTH_SECRET": "change-me", "MURMI_LOCAL_DEV": "1"}
             if url is not None:
                 env["PUBLIC_BASE_URL"] = url
             with mock.patch.dict(os.environ, env):
@@ -623,7 +629,8 @@ class StartupChecksTests(unittest.TestCase):
 
         for url in (None, "http://localhost:5173", "http://app.localhost:5173", "http://[::1]:8000"):
             env = {"BILLING_MODE": "on", "STRIPE_SECRET_KEY": "sk_test_x", "HOST_AUTH_SECRET": "",
-                   "TURNSTILE_SECRET_KEY": "", "SMTP_HOST": "", "STRIPE_WEBHOOK_SECRET": ""}
+                   "TURNSTILE_SECRET_KEY": "", "SMTP_HOST": "", "STRIPE_WEBHOOK_SECRET": "",
+                   "MURMI_LOCAL_DEV": "1"}  # the dev .env sets it: no PUBLIC_BASE_URL needs it
             if url is not None:
                 env["PUBLIC_BASE_URL"] = url
             with mock.patch.dict(os.environ, env):

@@ -25,6 +25,7 @@ import ipaddress
 import logging
 import os
 import time
+from collections import OrderedDict, deque
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -48,6 +49,10 @@ ADMIN_GLOBAL_FAILURES_MAX = 50
 ADMIN_GLOBAL_SLOW_SECONDS = 3.0
 ADMIN_GLOBAL_MAX_WAIT_SECONDS = 30.0
 ADMIN_TOKEN_MIN = 32
+ADMIN_TOKEN_MIN_DISTINCT = 16
+# Throttle table bound: past this many keys the oldest (least recently failed) go first.
+# Evicting a key only hands that address the 5 attempts a fresh address has anyway.
+ADMIN_THROTTLE_MAX_KEYS = 20_000
 ADMIN_PASSWORD_MIN = 16
 ADMIN_EPOCH_KEY = "admin_session_epoch"
 _PASSWORD_INPUT_MAX = 1024
@@ -99,8 +104,9 @@ def config_problems() -> list[str]:
     """Problems with the admin settings (for startup_safety_checks)."""
     problems = []
     token = admin_token()
-    if token and len(token) < ADMIN_TOKEN_MIN:
-        problems.append(f"ADMIN_TOKEN is shorter than {ADMIN_TOKEN_MIN} characters")
+    if token and (len(token) < ADMIN_TOKEN_MIN or len(set(token)) < ADMIN_TOKEN_MIN_DISTINCT):
+        problems.append(f"ADMIN_TOKEN is shorter than {ADMIN_TOKEN_MIN} characters or has fewer than "
+                        f"{ADMIN_TOKEN_MIN_DISTINCT} distinct characters")
     if not _env("ADMIN_EMAIL"):
         return problems
     hashed = _password_hash_setting()
@@ -142,8 +148,11 @@ class _State:
     def reset(self) -> None:
         self.epoch_ms = 0
         self.epoch_loaded = False
-        self.failures: dict[str, list[float]] = {}  # throttle key -> failure times
-        self.global_failures: list[float] = []
+        # throttle key -> failure times, ordered by last failure (oldest first), so expired
+        # keys are pruned from the front in O(expired) and eviction is oldest-first.
+        self.failures: "OrderedDict[str, deque]" = OrderedDict()
+        self.global_failures: deque = deque()  # time-ordered
+        self.prune_steps = 0  # entries examined by pruning (tests assert it stays small)
         self.next_slow_slot = 0.0
         self.loopback_warned = False
         self.clock = time.time
@@ -256,9 +265,9 @@ def _bearer_check(request: Request) -> bool:
     supplied = _bearer_supplied(request)
     if not expected or supplied is None:
         return False
-    key = throttle_key(_client_ip(request))
+    key = "bearer:" + throttle_key(_client_ip(request))  # own bucket: failed logins never block it
     now = state.clock()
-    if len(_recent_failures(key, now)) >= ADMIN_LOGIN_FAILURES_MAX:
+    if _recent_failures(key, now) >= ADMIN_LOGIN_FAILURES_MAX:
         _log.warning("Admin Bearer throttled for %s", key)
         raise HTTPException(status_code=429, detail={"code": "too_many_attempts"})
     ok = hmac.compare_digest(
@@ -312,26 +321,42 @@ def throttle_key(ip: str) -> str:
     return str(address)
 
 
-def _recent_failures(key: str, now: float) -> list[float]:
+def _prune(now: float) -> None:
+    """Drop keys whose last failure left the window, from the oldest end only."""
     cutoff = now - ADMIN_LOGIN_FAILURE_WINDOW_SECONDS
-    if len(state.failures) > 10_000:
-        state.failures = {k: v for k, v in state.failures.items() if any(t > cutoff for t in v)}
-    recent = [t for t in state.failures.get(key, []) if t > cutoff]
-    if recent:
-        state.failures[key] = recent
-    else:
-        state.failures.pop(key, None)
-    return recent
+    failures = state.failures
+    while failures:
+        key, times = next(iter(failures.items()))
+        state.prune_steps += 1
+        if times and times[-1] > cutoff:
+            break
+        failures.popitem(last=False)
+    while state.global_failures and state.global_failures[0] <= cutoff:
+        state.prune_steps += 1
+        state.global_failures.popleft()
+
+
+def _recent_failures(key: str, now: float) -> int:
+    """Failures of `key` inside the window (each key holds at most the limit's worth)."""
+    _prune(now)
+    cutoff = now - ADMIN_LOGIN_FAILURE_WINDOW_SECONDS
+    times = state.failures.get(key)
+    return sum(1 for t in times if t > cutoff) if times else 0
 
 
 def _recent_global_failures(now: float) -> int:
-    cutoff = now - ADMIN_LOGIN_FAILURE_WINDOW_SECONDS
-    state.global_failures = [t for t in state.global_failures if t > cutoff]
+    _prune(now)
     return len(state.global_failures)
 
 
 def _note_failure(key: str, now: float, *, global_count: bool = True) -> None:
-    state.failures.setdefault(key, []).append(now)
+    times = state.failures.get(key)
+    if times is None:
+        times = state.failures[key] = deque(maxlen=ADMIN_LOGIN_FAILURES_MAX)
+    times.append(now)
+    state.failures.move_to_end(key)
+    while len(state.failures) > ADMIN_THROTTLE_MAX_KEYS:
+        state.failures.popitem(last=False)
     if global_count:
         state.global_failures.append(now)
 
@@ -412,7 +437,7 @@ async def admin_login(body: AdminLoginRequest, request: Request, response: Respo
     key = throttle_key(ip)
     _warn_if_loopback(ip)
     now = state.clock()
-    if len(_recent_failures(key, now)) >= ADMIN_LOGIN_FAILURES_MAX:
+    if _recent_failures(key, now) >= ADMIN_LOGIN_FAILURES_MAX:
         _log.warning("Admin sign-in throttled for %s", key)
         raise HTTPException(status_code=429, detail={"code": "too_many_attempts"})
     delay = 0.0

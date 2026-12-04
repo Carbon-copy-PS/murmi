@@ -8,7 +8,8 @@ Operational notes for Murmi's Stripe billing. Everything here is done by an oper
 | --- | --- |
 | `BILLING_MODE` | `off` keeps the open self-host behaviour (no accounts, all features, no metering). `on` requires Postgres and a single backend worker. When unset, billing is on if and only if `STRIPE_SECRET_KEY` is set. |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe access. With `BILLING_MODE` unset, an empty secret key means billing off. |
-| `PUBLIC_BASE_URL` | Return URLs for Checkout and the portal, and links in mails. |
+| `PUBLIC_BASE_URL` | Return URLs for Checkout and the portal, and links in mails. Also decides whether this is a public deployment. Required when admin or billing is configured, unless `MURMI_LOCAL_DEV=1`. |
+| `MURMI_LOCAL_DEV` | `1` marks a developer machine: admin or billing may start without `PUBLIC_BASE_URL`, and the server counts as local (no Secure admin cookie, the debit tool and Tools tab on, warnings instead of refusals). A live Stripe key still counts as public. Never set it on a server. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH` (or `ADMIN_PASSWORD`) | The admin account that signs in at `/admin`. See "Admin" below. |
 | `ADMIN_TOKEN` | Optional Bearer secret for scripts calling `/api/admin/*` (formerly typed into `/admin` as the "admin key"; the page no longer uses it). Empty = no Bearer access. With neither this nor an admin email and password, every `/api/admin/*` route answers 404. |
 | `OPS_ALERT_EMAIL` | Inbox for nonprofit applications, partner enquiries, disputes and failed coupon applications. |
@@ -27,7 +28,7 @@ With billing on, startup refuses to run on a public deployment unless the billin
 
 Go-live checklist (each one is checked at startup):
 
-1. `PUBLIC_BASE_URL=https://<your domain>`.
+1. `PUBLIC_BASE_URL=https://<your domain>`, and `MURMI_LOCAL_DEV` unset. With admin or billing configured, an empty `PUBLIC_BASE_URL` is refused unless `MURMI_LOCAL_DEV=1`, so a missing variable can no longer make a server count as local.
 2. `HOST_AUTH_SECRET`: a long random value (for example `openssl rand -hex 32`). Changing it later signs everyone out.
 3. `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` for the production domain.
 4. `SMTP_HOST` (and port, user, password, from), so verification and reset links are mailed, not logged.
@@ -122,7 +123,7 @@ Partner enquiries arrive at `OPS_ALERT_EMAIL` from `POST /api/partner/contact` (
 
 - Wrong email or password gives the same 401. After 5 failures from one address within 15 minutes, sign-in answers 429 until the window passes. Attempts are counted before the password check, so parallel requests cannot slip past the limit. IPv6 addresses count per /64. Failures are logged with the address, never the password.
 - Across all addresses, more than 50 failures in 15 minutes switches sign-in to a queue of one attempt every 3 seconds (attempts that would wait more than 30 seconds get 429). This slows a distributed attack without locking the admin out; `Authorization: Bearer $ADMIN_TOKEN` is never slowed and is the break-glass way in.
-- Wrong Bearer tokens are throttled per address in the same way (5 per 15 minutes).
+- Wrong Bearer tokens are throttled per address in the same way (5 per 15 minutes), in a bucket of their own, so failed sign-ins never block the Bearer token. The throttle table holds at most 20,000 addresses (least recently failed dropped first) and expired entries are dropped incrementally.
 - "Sign out" revokes every admin cookie issued so far, in every browser (the logout time is stored as `admin_session_epoch` in `maintenance_markers`).
 - With the cookie, every state-changing call must also send `X-Murmi-Admin: 1`; the page does this.
 - The dashboard has Overview (accounts by plan and status, paying subscriptions, estimated MRR at list price with yearly ÷ 12 and the nonprofit discount, minutes used, trials, passes, sessions created, live rooms), Accounts (search, filters, detail with the Partner, invoice and mark-paid actions), Nonprofit applications and, off public deployments only, Tools (the debit test tool). Partner enquiries are only emailed to `OPS_ALERT_EMAIL`; they are not stored, so the dashboard does not list them.
@@ -151,7 +152,7 @@ Put the output in `ADMIN_PASSWORD_HASH` (it wins over `ADMIN_PASSWORD`) and rest
 
 ### Scripts: `ADMIN_TOKEN`
 
-`ADMIN_TOKEN` is optional; on a public deployment it must be at least 32 characters (`openssl rand -hex 32`). When set, `Authorization: Bearer $ADMIN_TOKEN` works on every `/api/admin/*` route without the cookie or the `X-Murmi-Admin` header; a wrong value is 401. Leave it empty unless a script needs it.
+`ADMIN_TOKEN` is optional; on a public deployment it must be at least 32 characters with at least 16 distinct ones (`openssl rand -hex 32`). When set, `Authorization: Bearer $ADMIN_TOKEN` works on every `/api/admin/*` route without the cookie or the `X-Murmi-Admin` header; a wrong value is 401. Leave it empty unless a script needs it.
 
 ## Admin API reference
 
