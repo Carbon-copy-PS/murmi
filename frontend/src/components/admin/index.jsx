@@ -1,327 +1,187 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import ThemeToggle from '../ThemeToggle'
+import { EyeIcon } from '../account/AuthForm'
+import { adminFetch } from './api'
+import Overview from './Overview'
+import Accounts from './Accounts'
+import Applications from './Applications'
+import Tools from './Tools'
+import './admin.css'
 
-const STORAGE_KEY = 'murmi-admin-key'
+const TABS = ['overview', 'accounts', 'applications', 'tools']
 
-function readKey() {
-  try {
-    return window.sessionStorage.getItem(STORAGE_KEY) || ''
-  } catch {
-    return ''
+function LoginScreen({ onSignedIn, unavailable }) {
+  const { t } = useTranslation()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event) {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const me = await adminFetch('POST', '/login', { email, password })
+      setPassword('')
+      onSignedIn(me)
+    } catch (err) {
+      if (err.status === 429) setError(t('admin.login.throttled'))
+      else if (err.status === 404) setError(t('admin.login.unavailable'))
+      else if (err.message === 'network') setError(t('admin.errors.network'))
+      else setError(t('admin.login.error'))
+    } finally {
+      setBusy(false)
+    }
   }
-}
 
-function writeKey(value) {
-  try {
-    if (value) window.sessionStorage.setItem(STORAGE_KEY, value)
-    else window.sessionStorage.removeItem(STORAGE_KEY)
-  } catch {
-    /* sessionStorage unavailable: the key lives in memory only */
-  }
+  return (
+    <main className="admin-page admin-login-page" data-testid="admin-page">
+      <div className="admin-login-top"><ThemeToggle /></div>
+      <form className="admin-login-card" onSubmit={submit} data-testid="admin-login">
+        <div className="admin-login-intro">
+          <p className="admin-eyebrow">Murmi</p>
+          <h1>{t('admin.login.title')}</h1>
+          <p className="admin-muted">{t('admin.login.lead')}</p>
+        </div>
+        {unavailable ? (
+          <p className="admin-alert" role="alert" data-testid="admin-unavailable">{t('admin.login.unavailable')}</p>
+        ) : (
+          <>
+            <label className="field">
+              <span className="field-label">{t('admin.login.email')}</span>
+              <input
+                type="email"
+                autoComplete="username"
+                inputMode="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+                data-testid="admin-email"
+              />
+            </label>
+            <div className="field">
+              <label className="field-label" htmlFor="admin-password">{t('admin.login.password')}</label>
+              <span className="admin-password">
+                <input
+                  id="admin-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                  data-testid="admin-password"
+                />
+                <button
+                  type="button"
+                  className="admin-password-toggle"
+                  onClick={() => setShowPassword((open) => !open)}
+                  aria-label={showPassword ? t('admin.login.hide') : t('admin.login.show')}
+                  aria-pressed={showPassword}
+                  data-testid="admin-password-toggle"
+                >
+                  <EyeIcon open={showPassword} />
+                </button>
+              </span>
+            </div>
+            {error && <p className="admin-alert" role="alert" data-testid="admin-login-error">{error}</p>}
+            <button type="submit" className="btn primary" disabled={busy} data-testid="admin-login-submit">
+              {busy ? t('admin.login.submitting') : t('admin.login.submit')}
+            </button>
+          </>
+        )}
+      </form>
+    </main>
+  )
 }
 
 export default function AdminPage() {
   const { t } = useTranslation()
-  const [key, setKey] = useState(readKey)
-  const [draft, setDraft] = useState('')
-  const [applications, setApplications] = useState(null)
-  const [notes, setNotes] = useState({})
-  const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
-  const [invoice, setInvoice] = useState({ hostId: '', plan: 'organisation', daysUntilDue: 30 })
-  const [invoiceId, setInvoiceId] = useState('')
-  const [partner, setPartner] = useState({ hostId: '', minutesPerMonth: '', byok: false })
-  // A 409 existing_subscription waiting for the admin to confirm a replace:
-  // { path, body, successText, detail }.
-  const [conflict, setConflict] = useState(null)
-
-  const call = useCallback(
-    async (method, path, body) => {
-      const res = await fetch(`/api/admin${path}`, {
-        method,
-        headers: {
-          Authorization: `Bearer ${key}`,
-          ...(body ? { 'Content-Type': 'application/json' } : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        const code = res.status === 404 && !data.detail?.code ? 'not_found' : data.detail?.code
-        const err = new Error(code || 'failed')
-        err.status = res.status
-        err.detail = data.detail
-        throw err
-      }
-      return data
-    },
-    [key],
-  )
-
-  const fail = useCallback(
-    (err) => {
-      if (err.status === 401) {
-        writeKey('')
-        setKey('')
-      }
-      setMessage('')
-      setError(t(`admin.errors.${err.message}`, { defaultValue: t('admin.errors.failed') }))
-    },
-    [t],
-  )
-
-  const load = useCallback(async () => {
-    try {
-      const data = await call('GET', '/nonprofit')
-      setApplications(data.applications)
-      setError('')
-    } catch (err) {
-      setApplications(null)
-      fail(err)
-    }
-  }, [call, fail])
+  // undefined: checking; null: signed out; object: the /me payload.
+  const [me, setMe] = useState(undefined)
+  const [unavailable, setUnavailable] = useState(false)
+  const [tab, setTab] = useState('overview')
 
   useEffect(() => {
-    if (key) load()
-  }, [key, load])
+    document.title = 'Murmi admin'
+    let cancelled = false
+    adminFetch('GET', '/me')
+      .then((data) => { if (!cancelled) setMe(data) })
+      .catch((err) => {
+        if (cancelled) return
+        if (err.status === 404) setUnavailable(true)
+        setMe(null)
+      })
+    return () => { cancelled = true }
+  }, [])
 
-  function signIn(event) {
-    event.preventDefault()
-    const value = draft.trim()
-    if (!value) return
-    writeKey(value)
-    setKey(value)
-    setDraft('')
-    setError('')
-  }
+  // Any 401 from a dashboard call ends the session and shows the sign-in screen.
+  const onUnauthorized = useCallback(() => setMe(null), [])
 
-  function signOut() {
-    writeKey('')
-    setKey('')
-    setApplications(null)
-    setMessage('')
-    setError('')
-  }
-
-  async function run(action, successText) {
-    setError('')
-    setMessage('')
+  async function signOut() {
     try {
-      const data = await action()
-      setMessage(successText(data))
-      return data
-    } catch (err) {
-      fail(err)
-      return null
+      await adminFetch('POST', '/logout')
+    } catch {
+      /* signed out locally either way */
     }
+    setMe(null)
+    setTab('overview')
   }
 
-  // Invoice subscription and Partner plan: an existing subscription is refused (409)
-  // until the admin confirms; the confirm resends the same body with replaceExisting.
-  async function submitReplaceable(path, body, successText) {
-    setConflict(null)
-    setError('')
-    setMessage('')
-    try {
-      const data = await call('POST', path, body)
-      setMessage(successText(data))
-    } catch (err) {
-      if (err.message === 'existing_subscription') {
-        setConflict({ path, body, successText, detail: err.detail || {} })
-      }
-      fail(err)
-    }
+  if (me === undefined) {
+    return <main className="admin-page admin-login-page" data-testid="admin-page"><p className="admin-muted">{t('admin.loading')}</p></main>
+  }
+  if (me === null) {
+    return <LoginScreen onSignedIn={setMe} unavailable={unavailable} />
   }
 
-  function confirmReplace() {
-    if (!conflict) return
-    const { path, body, successText } = conflict
-    setConflict(null)
-    run(() => call('POST', path, { ...body, replaceExisting: true }), successText)
-  }
-
-  function keepCurrent() {
-    setConflict(null)
-    setError('')
-    setMessage(t('admin.conflictKept'))
-  }
-
-  async function decide(id, approve) {
-    const done = await run(
-      () => call('POST', `/nonprofit/${encodeURIComponent(id)}/decision`, { approve, note: notes[id] || '' }),
-      () => t('admin.decided'),
-    )
-    if (done) load()
-  }
-
-  const submitInvoice = (event) => {
-    event.preventDefault()
-    submitReplaceable(
-      '/invoice-subscription',
-      {
-        hostId: invoice.hostId.trim(),
-        plan: invoice.plan,
-        daysUntilDue: Number(invoice.daysUntilDue) || 30,
-      },
-      (data) => t('admin.invoiceCreated', { invoice: data.invoiceNumber || data.invoiceId || '' }),
-    )
-  }
-
-  const submitPaid = (event) => {
-    event.preventDefault()
-    run(
-      () => call('POST', `/invoice/${encodeURIComponent(invoiceId.trim())}/mark-paid`),
-      () => t('admin.markedPaid'),
-    )
-  }
-
-  const submitPartner = (event) => {
-    event.preventDefault()
-    submitReplaceable(
-      '/partner',
-      {
-        hostId: partner.hostId.trim(),
-        minutesPerMonth: Number(partner.minutesPerMonth) || 0,
-        byok: partner.byok,
-      },
-      () => t('admin.partnerSaved'),
-    )
-  }
-
-  if (!key) {
-    return (
-      <main className="programme-page" data-testid="admin-page">
-        <h1>{t('admin.title')}</h1>
-        <form className="programme-form" onSubmit={signIn}>
-          <label className="field">
-            <span className="field-label">{t('admin.keyLabel')}</span>
-            <input
-              type="password"
-              autoComplete="off"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              data-testid="admin-key"
-            />
-          </label>
-          {error && <p className="field-error" role="alert">{error}</p>}
-          <button type="submit" className="btn primary">{t('admin.load')}</button>
-        </form>
-      </main>
-    )
-  }
+  const tabs = TABS.filter((name) => name !== 'tools' || me.devTools)
+  const active = tabs.includes(tab) ? tab : 'overview'
 
   return (
-    <main className="programme-page" data-testid="admin-page">
-      <header className="programme-head">
-        <h1>{t('admin.title')}</h1>
-        <button type="button" className="btn sm" onClick={signOut}>{t('admin.signOut')}</button>
+    <main className="admin-page" data-testid="admin-page">
+      <header className="admin-header">
+        <div className="admin-brand">
+          <span className="admin-eyebrow">Murmi</span>
+          <h1>{t('admin.title')}</h1>
+        </div>
+        <div className="admin-header-actions">
+          {me.email && <span className="admin-signed-in" data-testid="admin-signed-in">{t('admin.signedInAs', { email: me.email })}</span>}
+          <ThemeToggle />
+          <button type="button" className="btn sm" onClick={signOut} data-testid="admin-sign-out">{t('admin.signOut')}</button>
+        </div>
       </header>
-      {error && <p className="field-error" role="alert" data-testid="admin-error">{error}</p>}
-      {message && <p className="programme-note" role="status" data-testid="admin-message">{message}</p>}
-      {conflict && (
-        <section className="programme-card" role="alertdialog" aria-labelledby="admin-conflict-title" data-testid="admin-conflict">
-          <h2 id="admin-conflict-title">{t('admin.conflictTitle')}</h2>
-          <p>
-            {t('admin.conflictBody', {
-              plan: conflict.detail.planId || '?',
-              status: conflict.detail.status || '?',
-              reference: conflict.detail.subscriptionId || t('admin.conflictManual'),
-            })}
-          </p>
-          <p className="programme-note">{t('admin.conflictWarning')}</p>
-          <div className="programme-actions">
-            <button type="button" className="btn primary sm" onClick={confirmReplace} data-testid="admin-conflict-confirm">
-              {t('admin.conflictConfirm')}
-            </button>
-            <button type="button" className="btn sm" onClick={keepCurrent}>
-              {t('admin.conflictCancel')}
-            </button>
-          </div>
-        </section>
-      )}
-
-      <section className="programme-card">
-        <h2>{t('admin.pendingTitle')}</h2>
-        {applications && applications.length === 0 && <p className="programme-note">{t('admin.none')}</p>}
-        {(applications || []).map((item) => (
-          <article key={item.id} className="programme-application" data-testid="admin-application">
-            <p><strong>{item.orgName}</strong> ({t(`nonprofit.categories.${item.category}`, { defaultValue: item.category })})</p>
-            <p className="programme-note">{item.email}</p>
-            <p className="programme-note">{item.registryOrWebsite}</p>
-            <p>{item.intendedUse}</p>
-            <label className="field">
-              <span className="field-label">{t('admin.note')}</span>
-              <input
-                value={notes[item.id] || ''}
-                onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))}
-              />
-            </label>
-            <div className="programme-actions">
-              <button type="button" className="btn primary sm" onClick={() => decide(item.id, true)}>
-                {t('admin.approve')}
-              </button>
-              <button type="button" className="btn sm" onClick={() => decide(item.id, false)}>
-                {t('admin.reject')}
-              </button>
-            </div>
-          </article>
+      <nav className="admin-tabs" role="tablist" aria-label={t('admin.title')}>
+        {tabs.map((name) => (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            id={`admin-tab-${name}`}
+            aria-selected={active === name}
+            aria-controls={`admin-panel-${name}`}
+            className={`admin-tab${active === name ? ' active' : ''}`}
+            onClick={() => setTab(name)}
+            data-testid={`admin-tab-${name}`}
+          >
+            {t(`admin.tabs.${name}`)}
+          </button>
         ))}
+      </nav>
+      <section
+        className="admin-panel"
+        role="tabpanel"
+        id={`admin-panel-${active}`}
+        aria-labelledby={`admin-tab-${active}`}
+      >
+        {active === 'overview' && <Overview onUnauthorized={onUnauthorized} />}
+        {active === 'accounts' && <Accounts onUnauthorized={onUnauthorized} />}
+        {active === 'applications' && <Applications onUnauthorized={onUnauthorized} />}
+        {active === 'tools' && <Tools onUnauthorized={onUnauthorized} />}
       </section>
-
-      <form className="programme-card programme-form" onSubmit={submitInvoice}>
-        <h2>{t('admin.invoiceTitle')}</h2>
-        <label className="field">
-          <span className="field-label">{t('admin.hostId')}</span>
-          <input value={invoice.hostId} onChange={(e) => setInvoice({ ...invoice, hostId: e.target.value })} required />
-        </label>
-        <label className="field">
-          <span className="field-label">{t('admin.plan')}</span>
-          <select value={invoice.plan} onChange={(e) => setInvoice({ ...invoice, plan: e.target.value })}>
-            <option value="organisation">Organisation</option>
-            <option value="partner">Partner</option>
-          </select>
-        </label>
-        <label className="field">
-          <span className="field-label">{t('admin.daysUntilDue')}</span>
-          <input
-            type="number" min="1" max="365" value={invoice.daysUntilDue}
-            onChange={(e) => setInvoice({ ...invoice, daysUntilDue: e.target.value })}
-          />
-        </label>
-        <button type="submit" className="btn primary">{t('admin.invoiceCreate')}</button>
-      </form>
-
-      <form className="programme-card programme-form" onSubmit={submitPaid}>
-        <h2>{t('admin.markPaidTitle')}</h2>
-        <label className="field">
-          <span className="field-label">{t('admin.invoiceId')}</span>
-          <input value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} placeholder="in_…" required />
-        </label>
-        <button type="submit" className="btn primary">{t('admin.markPaid')}</button>
-      </form>
-
-      <form className="programme-card programme-form" onSubmit={submitPartner}>
-        <h2>{t('admin.partnerTitle')}</h2>
-        <label className="field">
-          <span className="field-label">{t('admin.hostId')}</span>
-          <input value={partner.hostId} onChange={(e) => setPartner({ ...partner, hostId: e.target.value })} required />
-        </label>
-        <label className="field">
-          <span className="field-label">{t('admin.minutes')}</span>
-          <input
-            type="number" min="1" value={partner.minutesPerMonth}
-            onChange={(e) => setPartner({ ...partner, minutesPerMonth: e.target.value })} required
-          />
-        </label>
-        <label className="programme-check">
-          <input
-            type="checkbox" checked={partner.byok}
-            onChange={(e) => setPartner({ ...partner, byok: e.target.checked })}
-          />
-          <span>{t('admin.byok')}</span>
-        </label>
-        <button type="submit" className="btn primary">{t('admin.partnerSave')}</button>
-      </form>
     </main>
   )
 }
