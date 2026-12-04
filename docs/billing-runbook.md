@@ -9,7 +9,8 @@ Operational notes for Murmi's Stripe billing. Everything here is done by an oper
 | `BILLING_MODE` | `off` keeps the open self-host behaviour (no accounts, all features, no metering). `on` requires Postgres and a single backend worker. When unset, billing is on if and only if `STRIPE_SECRET_KEY` is set. |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe access. With `BILLING_MODE` unset, an empty secret key means billing off. |
 | `PUBLIC_BASE_URL` | Return URLs for Checkout and the portal, and links in mails. |
-| `ADMIN_TOKEN` | Bearer secret for `/api/admin/*` and the `/admin` page (shown there as "Admin key"). When empty, every `/api/admin/*` route answers 404. Use a long random value. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH` (or `ADMIN_PASSWORD`) | The admin account that signs in at `/admin`. See "Admin" below. |
+| `ADMIN_TOKEN` | Optional Bearer secret for scripts calling `/api/admin/*` (formerly typed into `/admin` as the "admin key"; the page no longer uses it). Empty = no Bearer access. With neither this nor an admin email and password, every `/api/admin/*` route answers 404. |
 | `OPS_ALERT_EMAIL` | Inbox for nonprofit applications, partner enquiries, disputes and failed coupon applications. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile for signup and the partner form. Empty site key means no widget; empty secret key means the backend skips the check (dev only). |
 | `SMTP_HOST` (+ `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) | Transactional mail. Empty means mails (including verification and password-reset links) are printed to stdout: dev only. |
@@ -35,7 +36,7 @@ Go-live checklist (each one is checked at startup):
 Also before launch (not checked by startup):
 
 - Create the production webhook endpoint `https://<domain>/api/stripe/webhook` in the live Dashboard with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
-- Run `stripe_setup --live` once (add `--annual` when yearly billing is sold), set a long random `ADMIN_TOKEN` and `OPS_ALERT_EMAIL`.
+- Run `stripe_setup --live` once (add `--annual` when yearly billing is sold), set `ADMIN_EMAIL` with `ADMIN_PASSWORD_HASH` (see "Admin") and `OPS_ALERT_EMAIL`. `ADMIN_TOKEN` only if a script needs the admin API.
 - Set `DPA_URL` (the published data processing agreement) and `SUPPORT_PRIORITY_EMAIL` (the priority support inbox); both are promised to Organisation customers.
 - Enable express payment methods in the live Dashboard (see below).
 
@@ -81,7 +82,7 @@ Restart the backend after changing `.env`. Trigger test events with `stripe trig
 ## Nonprofit and research programme
 
 1. An organiser applies at `/nonprofit` (signed in). One application can be open at a time. Ops gets a mail at `OPS_ALERT_EMAIL`. The organiser is told applications are reviewed manually within a few working days.
-2. Open `/admin`, type the admin key (kept in the tab's sessionStorage only) and review the pending list. Check the registry entry or website matches the organisation and the intended use is non-commercial.
+2. Sign in at `/admin`, open "Nonprofit applications" and review the pending list. Check the registry entry or website matches the organisation and the intended use is non-commercial.
 3. **Approve** sets `nonprofit_until` to now + 365 days, applies the `murmi_nonprofit_50` coupon to an existing Community, Pro or Organisation subscription, and mails the organiser. Later checkouts carry the coupon automatically while `nonprofit_until` is in the future. Research applications are approved for Organisation at the same nonprofit price. The Event Pass is never discounted.
 4. **Reject** mails the organiser with your note. They can apply again.
 5. 30 days before `nonprofit_until` the organiser gets one reminder with a link to the prefilled form. If they do not re-confirm, the coupon simply runs out (`duration_in_months=12`); the plan and sessions are untouched and the regular price applies at the next renewal.
@@ -93,7 +94,7 @@ If a coupon could not be applied at Stripe, ops receives a mail; apply `murmi_no
 Murmi's own invoices come from Stripe; Stripe does not issue Swiss QR-bills. The QR-bill is issued from the accounting tool against the Stripe invoice number.
 
 1. Make sure the organiser has a Murmi account (they sign up and verify their email). Copy their host id (`hostId` in `/api/auth/me`, or the Host column of the application).
-2. On `/admin`, "Invoice subscription": enter the host id, plan (`organisation`, or `partner`) and days until due (30). This creates a Stripe subscription with `collection_method=send_invoice` at the Organisation price. Stripe emails the invoice every period; the plan is active straight away on invoice terms.
+2. On `/admin`, "Accounts": open the organiser's account, then "Invoice subscription": choose the plan (`organisation`, or `partner`) and days until due (30). This creates a Stripe subscription with `collection_method=send_invoice` at the Organisation price. Stripe emails the invoice every period; the plan is active straight away on invoice terms.
    - If the account already has an open subscription (for example Organisation by card), the call answers 409 `existing_subscription` with its id and plan, and nothing is created at Stripe. To move the customer to invoice billing, repeat it with `"replaceExisting": true`: the old subscription is cancelled first with a prorated credit (refund it in the Dashboard if they want cash), ops get a mail, and the new subscription starts a fresh period. A manual Partner row (Partner plan without a Stripe subscription) is not a conflict for plan `partner`: the invoice subscription is attached to it.
 3. Note the invoice id (`in_...`) and number shown. In the accounting tool, create the QR-bill for that amount and reference the Stripe invoice number, and send it to the customer.
 4. When the transfer arrives, enter the invoice id under "Mark an invoice as paid" (or `POST /api/admin/invoice/{id}/mark-paid`). This calls `invoice.pay(paid_out_of_band=True)`. Payment does not affect the allowance: for invoice billing the monthly allowance resets on the renewal date, when Stripe opens the new period (`customer.subscription.updated`, or the hourly resync when the organiser loads the app), while that period's invoice is within its payment terms. Card subscriptions reset once the renewal invoice is paid. Each period resets once, whichever event arrives first.
@@ -105,7 +106,7 @@ Using `partner` bills the Organisation price and sets the plan to Partner with t
 
 Partner has no Stripe price: it is agreed individually.
 
-1. On `/admin`, "Partner plan": host id, minutes per month, and whether the partner brings their own AI key (only the flag is stored for now; key storage comes later).
+1. On `/admin`, "Accounts": open the account, then "Partner plan": minutes per month and whether the partner brings their own AI key (only the flag is stored for now; key storage comes later).
 2. This sets the host's plan to `partner` with `custom_allowance_minutes`, status active. Without a Stripe subscription the row has a 30-day period that a background task renews; usage resets to zero at each renewal and nothing rolls over.
    - If the account has an open non-Partner Stripe subscription (for example Pro by card), the call answers 409 `existing_subscription` instead of leaving Stripe charging it. Repeat with `"replaceExisting": true` to cancel it first (prorated credit, ops mail). Adjusting the minutes of an existing Partner, invoice-billed or not, is never a conflict.
    - A Partner cannot start a Checkout subscription (409 `existing_subscription`); an Event Pass is still possible.
@@ -113,11 +114,41 @@ Partner has no Stripe price: it is agreed individually.
 
 Partner enquiries arrive at `OPS_ALERT_EMAIL` from `POST /api/partner/contact` (Turnstile-protected, no account needed, 5 per hour per address).
 
+## Admin
+
+### Signing in
+
+`/admin` signs in with `ADMIN_EMAIL` and the admin password. A successful sign-in sets the `murmi_admin` cookie: httpOnly, `SameSite=Strict`, path `/api/admin`, `Secure` off localhost, valid 8 hours. Its key is derived from `HOST_AUTH_SECRET`, so changing that secret also signs the admin out.
+
+- Wrong email or password gives the same 401; after 5 failures from one address within 15 minutes, sign-in answers 429 until the window passes. Failures are logged with the address, never the password.
+- "Sign out" revokes every admin cookie issued so far, in every browser (the logout time is stored as `admin_session_epoch` in `maintenance_markers`).
+- With the cookie, every state-changing call must also send `X-Murmi-Admin: 1`; the page does this.
+- The dashboard has Overview (accounts by plan and status, paying subscriptions, estimated MRR at list price with yearly ÷ 12 and the nonprofit discount, minutes used, trials, passes, sessions created, live rooms), Accounts (search, filters, detail with the Partner, invoice and mark-paid actions), Nonprofit applications and, off public deployments only, Tools (the debit test tool). Partner enquiries are only emailed to `OPS_ALERT_EMAIL`; they are not stored, so the dashboard does not list them.
+
+### Setting and rotating the password
+
+In production, store a hash rather than the plaintext:
+
+```
+cd backend && .venv/bin/python -c "import getpass; from app.accounts import hash_password; print(hash_password(getpass.getpass()))"
+```
+
+Put the output in `ADMIN_PASSWORD_HASH` (it wins over `ADMIN_PASSWORD`) and restart. To rotate, set a new hash or password and restart: every outstanding admin cookie stops working at once, because the cookie signature covers the configured email and password. On a public deployment, startup refuses a plaintext `ADMIN_PASSWORD` shorter than 16 characters, a malformed hash, or a default `HOST_AUTH_SECRET` while admin sign-in is configured; locally these are warnings.
+
+### Scripts: `ADMIN_TOKEN`
+
+`ADMIN_TOKEN` is optional. When set, `Authorization: Bearer $ADMIN_TOKEN` works on every `/api/admin/*` route without the cookie or the `X-Murmi-Admin` header; a wrong value is 401. Leave it empty unless a script needs it.
+
 ## Admin API reference
 
-All calls need `Authorization: Bearer $ADMIN_TOKEN`; a wrong value is 401, an empty `ADMIN_TOKEN` is 404.
+Every call needs the admin cookie (plus `X-Murmi-Admin: 1` on POST) or `Authorization: Bearer $ADMIN_TOKEN`. Unauthenticated is 401; with nothing configured, 404.
 
-- `GET /api/admin/nonprofit`
+- `POST /api/admin/login` `{email, password}`, `POST /api/admin/logout`, `GET /api/admin/me` (`{email, via, devTools}`)
+- `GET /api/admin/overview`
+- `GET /api/admin/accounts?q=&plan=&status=&page=&pageSize=` (`status=none` for accounts without a subscription; 25 per page, at most 100)
+- `GET /api/admin/accounts/{id}` (subscription and Stripe ids, passes, applications, recent sessions, usage of the last 30 days by source; invoices stay in Stripe)
+- `GET /api/admin/nonprofit` (pending; `?status=all` adds decided ones)
+
 - `POST /api/admin/nonprofit/{id}/decision` `{approve, note}`
 - `POST /api/admin/invoice-subscription` `{hostId, plan, daysUntilDue, replaceExisting?}` (409 `existing_subscription` when an open subscription exists and `replaceExisting` is not true)
 - `POST /api/admin/invoice/{id}/mark-paid`

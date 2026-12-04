@@ -77,7 +77,10 @@ Copy [`.env.example`](.env.example) to `.env`. Never commit `.env`.
 | `STRIPE_SECRET_KEY` | Stripe API key (`sk_...` placeholder here; keep the real one in `.env`). Setting it turns billing on unless `BILLING_MODE=off`. |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret (`whsec_...`) of the webhook endpoint `/api/stripe/webhook`. Without it the endpoint refuses every event. |
 | `PUBLIC_BASE_URL` | Public origin of the app (for example `https://murmi.example.org`). Used for Checkout and portal return URLs and links in mails. |
-| `ADMIN_TOKEN` | Long random secret for `/api/admin/*` and the `/admin` page. Empty = those routes answer 404. |
+| `ADMIN_EMAIL` | Email of the one admin account that signs in at `/admin` (compared case-insensitively). |
+| `ADMIN_PASSWORD_HASH` | Preferred in production: the admin password as a `pbkdf2$...` hash (see `.env.example` for the one-line command). When set, `ADMIN_PASSWORD` is ignored. |
+| `ADMIN_PASSWORD` | Plaintext admin password, for local use. A public deployment refuses to start when it is shorter than 16 characters. Changing it signs the admin out everywhere. |
+| `ADMIN_TOKEN` | Optional. `Authorization: Bearer` secret for scripts calling `/api/admin/*`. Empty = no Bearer access. With neither this nor `ADMIN_EMAIL` and a password, every `/api/admin/*` route answers 404. |
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret for sign-up and the partner form. Empty skips the check (development only). |
 | `BILLING_ALLOW_INSECURE_DEV` | `1` lets a non-local **test** deployment start with billing on while Turnstile, SMTP, the webhook secret or `PUBLIC_BASE_URL` are missing (warnings only). Never with a live Stripe key, and never without a real `HOST_AUTH_SECRET`. |
 
