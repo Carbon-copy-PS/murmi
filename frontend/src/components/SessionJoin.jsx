@@ -4,6 +4,7 @@ import { LANGUAGE_SHOWCASE } from '../constants/languages'
 import { getSavedName, saveName } from '../identity'
 import LanguageSelect from './language-select'
 import ProductScreensCarousel from './product-screens-carousel'
+import { apiUrl } from '../utils/api-origin'
 
 function MurmiMark({ className = 'ls-brand-mark' }) {
   return (
@@ -208,7 +209,7 @@ export default function SessionJoin({ onJoin }) {
     setErrors({})
     setLoading(true)
     try {
-      const res = await fetch('/api/sessions', {
+      const res = await fetch(apiUrl('/api/sessions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: topic.trim() || null, voteType, language }),
@@ -233,7 +234,7 @@ export default function SessionJoin({ onJoin }) {
     setErrors({})
     setLoading(true)
     try {
-      const res = await fetch(`/api/sessions/${code.trim().toUpperCase()}`)
+      const res = await fetch(apiUrl(`/api/sessions/${code.trim().toUpperCase()}`))
       if (!res.ok) return setErrors({ code: 'No session found with that code' })
       onJoin(joinPayload(code.trim().toUpperCase(), false))
     } catch {

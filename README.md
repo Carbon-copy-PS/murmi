@@ -75,6 +75,10 @@ Copy [`.env.example`](.env.example) to `.env`. Never commit `.env`.
 
 Production microphone access on phones needs HTTPS. After deploying the backend (see [`deploy.sh`](deploy.sh)), run [`setup-https.sh`](setup-https.sh) with your domain.
 
+### Hosting the frontend separately (AWS Amplify)
+
+By default the backend also serves the built frontend, so one server is enough. To host the frontend on AWS Amplify instead, connect the repository in Amplify (it uses [`amplify.yml`](amplify.yml), which builds `frontend/`) and set the build environment variable `VITE_API_ORIGIN` to the backend's address, for example `https://api.murmi.org`. All API calls and the room WebSocket then go to that origin. In Amplify's rewrites, send `/r/<*>` to `https://api.murmi.org/r/<*>` (200, proxy) so shared results links keep their topic in link previews, and every other path to `/index.html` (200).
+
 ## Architecture
 
 ```text

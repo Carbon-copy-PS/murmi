@@ -1,4 +1,5 @@
 import { getClientId } from '../identity'
+import { wsUrl } from './api-origin'
 
 const PING_INTERVAL_MS = 25000
 const MAX_BACKOFF_MS = 15000
@@ -38,8 +39,7 @@ export function createRoomSocket({ sessionId, getJoinPayload, onMessage, onStatu
     if (closed || intentional) return
     onStatus(attempt > 0 ? 'reconnecting' : 'connecting')
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    ws = new WebSocket(`${protocol}//${window.location.host}/ws/${sessionId}`)
+    ws = new WebSocket(wsUrl(`/ws/${sessionId}`))
 
     ws.onopen = () => {
       attempt = 0

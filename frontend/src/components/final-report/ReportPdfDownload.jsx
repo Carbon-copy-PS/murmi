@@ -1,11 +1,12 @@
 import { getReportSourceCopy } from './report-source-copy'
+import { apiUrl } from '../../utils/api-origin'
 
 export default function ReportPdfDownload({ publicId, language = 'en' }) {
   if (!publicId) return null
   const copy = getReportSourceCopy(language)
   return <a
     className="pub-share-copy pub-share-pdf"
-    href={`/api/public/results/${encodeURIComponent(publicId)}/report.pdf`}
+    href={apiUrl(`/api/public/results/${encodeURIComponent(publicId)}/report.pdf`)}
     download
     title={copy.pdfIncludesTranscript}
     data-testid="report-pdf-download"
