@@ -4877,6 +4877,12 @@ body:has(.modal-backdrop) {
   gap: 0.35rem;
 }
 
+.pending-card > .pending-card-tools:first-child {
+  position: static;
+  float: right;
+  margin: -0.9rem -0.9rem 0.35rem 0.5rem;
+}
+
 .pending-edit {
   display: inline-flex;
   align-items: center;
@@ -10090,3 +10096,73 @@ body:has(.modal-backdrop) {
 .modal.auth-modal.gate .field-hint,
 .modal.auth-modal.gate .authf-hint { color: rgba(246, 246, 255, 0.6); }
 .modal.auth-modal.gate .authf-hint a { color: #bdbdff; }
+
+.room-body,
+.room-main { display: contents; }
+
+@media (min-width: 768px) {
+  #root:has(> .room) { max-width: 880px; }
+  .room { padding: 1.75rem 2rem; }
+}
+
+@media (min-width: 1024px) {
+  #root:has(> .room-split) { max-width: 1360px; }
+  .room.room-split {
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .room-split .room-top { flex-shrink: 0; }
+  .room-split .room-body {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+    gap: 1.75rem;
+    min-height: 0;
+  }
+  .room-split .room-main {
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 0.35rem 1.5rem 0;
+    scrollbar-gutter: stable;
+  }
+  .room-split .room-main > .tabs-wrap {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--ds-bg);
+  }
+  .room-aside {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 1rem 1.1rem 0.5rem;
+    border: 1px solid var(--ds-border);
+    border-radius: 18px;
+    background: var(--ds-surface);
+  }
+  .room-aside .record-view {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .room-aside .record-btn {
+    flex-shrink: 0;
+    margin: 0 0 0.75rem;
+    width: 100%;
+    justify-content: center;
+  }
+  .room-aside .transcript {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .room-aside .transcript.empty { padding-top: 2rem; }
+}

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import useMediaQuery from '../utils/use-media-query'
 import { useTranslation } from 'react-i18next'
 import { APP_NAME } from '../constants/app'
 import { getLanguage } from '../constants/languages'
@@ -109,6 +110,8 @@ function EditIcon() {
 }
 
 const NO_EXPORTS = { pdf: false, data: false, summary: false, ownerNote: false }
+
+const SPLIT_LAYOUT_QUERY = '(min-width: 1024px)'
 
 export default function SessionRoom({ sessionId, userName, userLanguage, wantsHost, onLeave }) {
   const { t, i18n } = useTranslation()
@@ -258,12 +261,18 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
     i18n.changeLanguage(resolveUiLanguage(roomLanguage))
   }, [roomLanguage, i18n])
 
+  // Laptops and wide tablets: the mic and live transcript sit in a side pane next to the
+  // tabs, so the recorder never has to leave voting or results to see the conversation.
+  const wideLayout = useMediaQuery(SPLIT_LAYOUT_QUERY)
+  const splitLayout = wideLayout && isRecorder
+  const shownView = splitLayout && view === 'record' ? 'statements' : view
+
   useEffect(() => {
     const root = document.documentElement
-    if (view === 'record') root.classList.add('room-record-view')
+    if (shownView === 'record') root.classList.add('room-record-view')
     else root.classList.remove('room-record-view')
     return () => root.classList.remove('room-record-view')
-  }, [view])
+  }, [shownView])
 
   useEffect(() => {
     if (!connected || tourStartedRef.current || hasOnboarded()) return undefined
@@ -1193,7 +1202,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
     updateTabsScrollHint()
     window.addEventListener('resize', updateTabsScrollHint)
     return () => window.removeEventListener('resize', updateTabsScrollHint)
-  }, [isHost, isRecorder])
+  }, [isHost, isRecorder, splitLayout])
 
   // Keep the active tab visible when the tab strip scrolls (narrow screens, long labels).
   useEffect(() => {
@@ -1213,8 +1222,23 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
     )
   }
 
+  const recordView = (
+    <div className="record-view" data-testid="record-view">
+      <button
+        className={`record-btn ${recording ? 'active' : ''}`}
+        onClick={toggleRecording}
+        disabled={!connected || !isRecorder || (planBlocked && !recording && !UPGRADE_CODES.includes(hostPlan?.accessBlock))}
+      >
+        <span className="record-dot" />
+        {isRecorder ? (recording ? t('room.stop') : t('room.record')) : t('room.listening')}
+      </button>
+
+      <TranscriptPanel entries={tourActive ? TOUR_TRANSCRIPT : transcript} partial={tourActive ? null : partialCaption} error={tourActive ? '' : captionError} />
+    </div>
+  )
+
   return (
-    <div className={`room${view === 'record' ? ' room-record' : ''}`}>
+    <div className={`room${shownView === 'record' ? ' room-record' : ''}${splitLayout ? ' room-split' : ''}`}>
       <div className="room-top">
         <div className="room-bar">
           <div className="room-status">
@@ -1429,169 +1453,162 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
         </section>
       )}
 
-      <div className="tabs-wrap" ref={tabsWrapRef} data-testid="tabs-wrap">
-      <div className="tabs" ref={tabsScrollRef} onScroll={updateTabsScrollHint}>
-        {isRecorder && (
-          <button
-            className={`tab ${view === 'record' ? 'active' : ''}`}
-            onClick={() => setView('record')}
-            data-testid="tab-record"
-          >
-            {t('tabs.record')}
-          </button>
-        )}
-        <button
-          className={`tab ${view === 'statements' ? 'active' : ''}`}
-          onClick={() => setView('statements')}
-          data-testid="tab-vote"
-        >
-          {t('tabs.vote')}
-          {isHost && pendingCount > 0 && (
-            <span className="badge pending" data-testid="pending-badge">{pendingCount}</span>
+      <div className="room-body">
+        {splitLayout && <aside className="room-aside" aria-label={t('tabs.record')}>{recordView}</aside>}
+        <div className="room-main">
+          <div className="tabs-wrap" ref={tabsWrapRef} data-testid="tabs-wrap">
+          <div className="tabs" ref={tabsScrollRef} onScroll={updateTabsScrollHint}>
+            {isRecorder && !splitLayout && (
+              <button
+                className={`tab ${shownView === 'record' ? 'active' : ''}`}
+                onClick={() => setView('record')}
+                data-testid="tab-record"
+              >
+                {t('tabs.record')}
+              </button>
+            )}
+            <button
+              className={`tab ${shownView === 'statements' ? 'active' : ''}`}
+              onClick={() => setView('statements')}
+              data-testid="tab-vote"
+            >
+              {t('tabs.vote')}
+              {isHost && pendingCount > 0 && (
+                <span className="badge pending" data-testid="pending-badge">{pendingCount}</span>
+              )}
+              {unvotedCount > 0 && <span className="badge">{unvotedCount}</span>}
+            </button>
+            <button
+              className={`tab ${shownView === 'results' ? 'active' : ''}`}
+              onClick={() => setView('results')}
+            >
+              {t('tabs.results')}
+            </button>
+            {isHost && (
+              <button
+                className={`tab ${shownView === 'participants' ? 'active' : ''}`}
+                onClick={() => setView('participants')}
+                data-testid="tab-participants"
+              >
+                {t('tabs.participants')}
+                {participants.length > 0 && <span className="badge">{participants.length}</span>}
+              </button>
+            )}
+            {isHost && (
+              <button
+                className={`tab ${shownView === 'settings' ? 'active' : ''}`}
+                onClick={() => setView('settings')}
+                data-testid="tab-settings"
+              >
+                {t('tabs.settings')}
+              </button>
+            )}
+          </div>
+            <span className="tabs-scroll-hint" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16">
+                <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" d="M9 6l6 6-6 6" />
+              </svg>
+            </span>
+          </div>
+
+          {!splitLayout && shownView === 'record' && recordView}
+          {shownView === 'statements' && (
+            <StatementsPanel
+              statements={tourActive ? TOUR_STATEMENTS : statements}
+              onVote={tourActive ? noop : handleVote}
+              isHost={isHost}
+              isRecorder={isRecorder}
+              onApprove={tourActive ? noop : handleApprove}
+              onReject={tourActive ? noop : handleReject}
+              onEditStatement={tourActive ? noop : handleEditStatement}
+              onDeleteStatement={tourActive ? noop : handleDeleteStatement}
+              onAddStatement={tourActive ? noop : handleAddStatement}
+              canAddStatement={canAddStatement}
+              statementSubmitted={statementSubmitted}
+              onClearStatementSubmitted={() => setStatementSubmitted(false)}
+              autoApprove={autoApprove}
+              heldIds={heldIds}
+              onHold={tourActive ? noop : handleHold}
+              voteType={voteType}
+              votingActive={tourActive ? true : votingActive}
+            />
           )}
-          {unvotedCount > 0 && <span className="badge">{unvotedCount}</span>}
-        </button>
-        <button
-          className={`tab ${view === 'results' ? 'active' : ''}`}
-          onClick={() => setView('results')}
-        >
-          {t('tabs.results')}
-        </button>
-        {isHost && (
-          <button
-            className={`tab ${view === 'participants' ? 'active' : ''}`}
-            onClick={() => setView('participants')}
-            data-testid="tab-participants"
-          >
-            {t('tabs.participants')}
-            {participants.length > 0 && <span className="badge">{participants.length}</span>}
-          </button>
-        )}
-        {isHost && (
-          <button
-            className={`tab ${view === 'settings' ? 'active' : ''}`}
-            onClick={() => setView('settings')}
-            data-testid="tab-settings"
-          >
-            {t('tabs.settings')}
-          </button>
-        )}
-      </div>
-        <span className="tabs-scroll-hint" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16">
-            <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" d="M9 6l6 6-6 6" />
-          </svg>
-        </span>
-      </div>
+          {shownView === 'results' && (
+            <ResultsPanel
+              statements={tourActive ? TOUR_STATEMENTS : statements}
+              results={tourActive ? TOUR_RESULTS : results}
+              isHost={isHost}
+              topic={tourActive ? 'Essentials for a fair society' : topic}
+              sessionId={sessionId}
+              voteType={voteType}
+              commonGroundHistory={tourActive ? TOUR_COMMON_GROUND_HISTORY : commonGroundHistory}
+              cgPending={tourActive ? false : cgPending}
+              cgPendingMode={tourActive ? null : cgPendingMode}
+              cgError={tourActive ? null : cgError}
+              defaultMode={cgMode}
+              onGenerateCommonGround={tourActive ? noop : requestCommonGround}
+              onDismissCommonGround={tourActive ? noop : dismissCommonGround}
+              onVoteCommonGround={tourActive ? noop : voteCommonGround}
+              onEndorseCommonGround={tourActive ? noop : endorseCommonGround}
+              recommendationsPending={tourActive ? false : recommendationsPending}
+              recommendationsError={tourActive ? null : recommendationsError}
+              recommendationDrafts={tourActive ? null : recommendationDrafts}
+              onGenerateRecommendations={tourActive ? noop : requestRecommendations}
+              onPublishRecommendations={tourActive ? noop : publishRecommendations}
+              onClearRecommendationDrafts={tourActive ? noop : clearRecommendationDrafts}
+              publicId={publicId}
+              reportStatus={tourActive ? 'none' : reportStatus}
+              reportSnapshot={tourActive ? null : reportSnapshot}
+              reportVersion={tourActive ? 0 : reportVersion}
+              onFinalizeReport={tourActive ? noop : finalizeReport}
+              onPublishReport={tourActive ? noop : publishReport}
+              commonGroundLocked={tourActive ? false : commonGroundLocked}
+              recommendationsLocked={tourActive ? false : recommendationsLocked}
+              reportRegenerateLocked={tourActive ? false : reportRegenerateLocked}
+              publicResultsLocked={tourActive ? false : publicResultsLocked}
+              exportAccess={exportAccess}
+            />
+          )}
+          {shownView === 'participants' && isHost && (
+            <ParticipantsPanel
+              participants={tourActive ? TOUR_PARTICIPANTS : participants}
+              currentId={tourActive ? 'you' : participantIdRef.current}
+              canManageHosts={isHost}
+              maxHosts={maxHosts}
+              onToggleHost={requestToggleHost}
+              onSetRecorder={requestSetRecorder}
+              onToggleStatementPermission={handleToggleStatementPermission}
+            />
+          )}
+          {shownView === 'settings' && isHost && (
+            <SettingsPanel
+              roomLanguage={roomLanguage}
+              onLanguageChange={handleLanguageChange}
+              cgMode={cgMode}
+              onCgModeChange={handleSetCgMode}
+              cgInstructions={cgInstructions}
+              onSaveCgInstructions={handleSaveCgInstructions}
+              voteCommentsPublic={voteCommentsPublic}
+              onToggleVoteCommentsPublic={handleToggleVoteCommentsPublic}
+              autoApprove={autoApprove}
+              onToggleAutoApprove={handleToggleAutoApprove}
+              voteType={voteType}
+              voteTypeLocked={voteTypeLocked}
+              defaultCanAddStatement={defaultCanAddStatement}
+              onToggleDefaultStatementPermission={handleSetDefaultStatementPermission}
+              votingOpen={votingOpen}
+              votingLifetimeHours={votingLifetimeHours}
+              votingExpiresAt={votingExpiresAt}
+              votingActivity={votingActivity}
+              onSetVotingOpen={requestSetVotingOpen}
+              onSetVotingLifetime={handleSetVotingLifetime}
+              commonGroundLocked={commonGroundLocked}
+              cgInstructionsLocked={cgInstructionsLocked}
+            />
+          )}
 
-      {view === 'record' && (
-        <div className="record-view" data-testid="record-view">
-          <button
-            className={`record-btn ${recording ? 'active' : ''}`}
-            onClick={toggleRecording}
-            disabled={!connected || !isRecorder || (planBlocked && !recording && !UPGRADE_CODES.includes(hostPlan?.accessBlock))}
-          >
-            <span className="record-dot" />
-            {isRecorder ? (recording ? t('room.stop') : t('room.record')) : t('room.listening')}
-          </button>
-
-          <TranscriptPanel entries={tourActive ? TOUR_TRANSCRIPT : transcript} partial={tourActive ? null : partialCaption} error={tourActive ? '' : captionError} />
         </div>
-      )}
-      {view === 'statements' && (
-        <StatementsPanel
-          statements={tourActive ? TOUR_STATEMENTS : statements}
-          onVote={tourActive ? noop : handleVote}
-          isHost={isHost}
-          isRecorder={isRecorder}
-          onApprove={tourActive ? noop : handleApprove}
-          onReject={tourActive ? noop : handleReject}
-          onEditStatement={tourActive ? noop : handleEditStatement}
-          onDeleteStatement={tourActive ? noop : handleDeleteStatement}
-          onAddStatement={tourActive ? noop : handleAddStatement}
-          canAddStatement={canAddStatement}
-          statementSubmitted={statementSubmitted}
-          onClearStatementSubmitted={() => setStatementSubmitted(false)}
-          autoApprove={autoApprove}
-          heldIds={heldIds}
-          onHold={tourActive ? noop : handleHold}
-          voteType={voteType}
-          votingActive={tourActive ? true : votingActive}
-        />
-      )}
-      {view === 'results' && (
-        <ResultsPanel
-          statements={tourActive ? TOUR_STATEMENTS : statements}
-          results={tourActive ? TOUR_RESULTS : results}
-          isHost={isHost}
-          topic={tourActive ? 'Essentials for a fair society' : topic}
-          sessionId={sessionId}
-          voteType={voteType}
-          commonGroundHistory={tourActive ? TOUR_COMMON_GROUND_HISTORY : commonGroundHistory}
-          cgPending={tourActive ? false : cgPending}
-          cgPendingMode={tourActive ? null : cgPendingMode}
-          cgError={tourActive ? null : cgError}
-          defaultMode={cgMode}
-          onGenerateCommonGround={tourActive ? noop : requestCommonGround}
-          onDismissCommonGround={tourActive ? noop : dismissCommonGround}
-          onVoteCommonGround={tourActive ? noop : voteCommonGround}
-          onEndorseCommonGround={tourActive ? noop : endorseCommonGround}
-          recommendationsPending={tourActive ? false : recommendationsPending}
-          recommendationsError={tourActive ? null : recommendationsError}
-          recommendationDrafts={tourActive ? null : recommendationDrafts}
-          onGenerateRecommendations={tourActive ? noop : requestRecommendations}
-          onPublishRecommendations={tourActive ? noop : publishRecommendations}
-          onClearRecommendationDrafts={tourActive ? noop : clearRecommendationDrafts}
-          publicId={publicId}
-          reportStatus={tourActive ? 'none' : reportStatus}
-          reportSnapshot={tourActive ? null : reportSnapshot}
-          reportVersion={tourActive ? 0 : reportVersion}
-          onFinalizeReport={tourActive ? noop : finalizeReport}
-          onPublishReport={tourActive ? noop : publishReport}
-          commonGroundLocked={tourActive ? false : commonGroundLocked}
-          recommendationsLocked={tourActive ? false : recommendationsLocked}
-          reportRegenerateLocked={tourActive ? false : reportRegenerateLocked}
-          publicResultsLocked={tourActive ? false : publicResultsLocked}
-          exportAccess={exportAccess}
-        />
-      )}
-      {view === 'participants' && isHost && (
-        <ParticipantsPanel
-          participants={tourActive ? TOUR_PARTICIPANTS : participants}
-          currentId={tourActive ? 'you' : participantIdRef.current}
-          canManageHosts={isHost}
-          maxHosts={maxHosts}
-          onToggleHost={requestToggleHost}
-          onSetRecorder={requestSetRecorder}
-          onToggleStatementPermission={handleToggleStatementPermission}
-        />
-      )}
-      {view === 'settings' && isHost && (
-        <SettingsPanel
-          roomLanguage={roomLanguage}
-          onLanguageChange={handleLanguageChange}
-          cgMode={cgMode}
-          onCgModeChange={handleSetCgMode}
-          cgInstructions={cgInstructions}
-          onSaveCgInstructions={handleSaveCgInstructions}
-          voteCommentsPublic={voteCommentsPublic}
-          onToggleVoteCommentsPublic={handleToggleVoteCommentsPublic}
-          autoApprove={autoApprove}
-          onToggleAutoApprove={handleToggleAutoApprove}
-          voteType={voteType}
-          voteTypeLocked={voteTypeLocked}
-          defaultCanAddStatement={defaultCanAddStatement}
-          onToggleDefaultStatementPermission={handleSetDefaultStatementPermission}
-          votingOpen={votingOpen}
-          votingLifetimeHours={votingLifetimeHours}
-          votingExpiresAt={votingExpiresAt}
-          votingActivity={votingActivity}
-          onSetVotingOpen={requestSetVotingOpen}
-          onSetVotingLifetime={handleSetVotingLifetime}
-          commonGroundLocked={commonGroundLocked}
-          cgInstructionsLocked={cgInstructionsLocked}
-        />
-      )}
+      </div>
 
       {confirm && (
         <ConfirmDialog
