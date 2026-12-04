@@ -1,6 +1,4 @@
 import { useTranslation } from 'react-i18next'
-import ComingSoon from './ComingSoon'
-import { COMING_SOON_FAQ } from './pricing-format'
 
 const QUESTIONS = ['time', 'enhanced', 'parallel', 'cancel', 'participants', 'audio']
 
@@ -13,10 +11,7 @@ export default function PricingFaq({ dpaUrl }) {
         {QUESTIONS.map((id) => (
           <details key={id} className="pf-item" data-testid={`pricing-faq-${id}`}>
             <summary>
-              <span>
-                {t(`pricing.faq.${id}.q`)}
-                {COMING_SOON_FAQ.has(id) && <ComingSoon />}
-              </span>
+              <span>{t(`pricing.faq.${id}.q`)}</span>
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                 <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
               </svg>

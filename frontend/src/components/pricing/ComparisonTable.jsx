@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ComingSoon from './ComingSoon'
-import { COMING_SOON_ROWS, formatDuration, retentionLabel } from './pricing-format'
+import { formatDuration, retentionLabel } from './pricing-format'
 
 const all = () => true
 
@@ -127,7 +126,6 @@ export default function ComparisonTable({ plans }) {
                   <tr key={row.id} data-testid={`pc-row-${row.id}`}>
                     <th scope="row" className="pc-feature">
                       {t(`pricing.compare.rows.${row.id}`)}
-                      {COMING_SOON_ROWS.has(row.id) && <ComingSoon />}
                     </th>
                     {plans.map((plan) => (
                       <td key={plan.id}>

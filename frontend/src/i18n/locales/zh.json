@@ -1115,8 +1115,7 @@
       "network": "無法連線到伺服器，請再試一次。",
       "unknown": "發生錯誤，請再試一次。",
       "existing_subscription": "您的方案由 Murmi 團隊為您設定，無法在此更改。如需更改，請與我們聯絡。"
-    },
-    "comingSoon": "即將推出"
+    }
   },
   "dashboard": {
     "yourPlan": "你的方案",

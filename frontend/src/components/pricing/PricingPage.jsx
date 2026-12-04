@@ -13,11 +13,10 @@ import {
   goToPortal,
   setPendingPlan,
 } from '../../utils/billing-api'
-import ComingSoon from './ComingSoon'
 import ComparisonTable from './ComparisonTable'
 import PricingFaq from './PricingFaq'
 import SiteHeader from './SiteHeader'
-import { COMING_SOON_CARD_FEATURES, EVENT_PASS_ID, SHOW_PROVISIONAL_NOTE, formatChf, formatDuration } from './pricing-format'
+import { EVENT_PASS_ID, SHOW_PROVISIONAL_NOTE, formatChf, formatDuration } from './pricing-format'
 import './pricing.css'
 
 const CHECKOUT_RETURN = '/dashboard'
@@ -30,16 +29,13 @@ function Check() {
   )
 }
 
-function FeatureList({ items, soon = [] }) {
+function FeatureList({ items }) {
   return (
     <ul className="pp-features">
-      {items.map((item, index) => (
+      {items.map((item) => (
         <li key={item}>
           <Check />
-          <span>
-            {item}
-            {soon.includes(index) && <ComingSoon />}
-          </span>
+          <span>{item}</span>
         </li>
       ))}
     </ul>
@@ -122,7 +118,6 @@ function PlanCard({ plan, account, busy, onChoose, onManage, language, interval 
       {includes && <p className="pp-includes">{includes}</p>}
       <FeatureList
         items={asList(t(`pricing.plans.${plan.id}.features`, { returnObjects: true }))}
-        soon={COMING_SOON_CARD_FEATURES[plan.id]}
       />
     </article>
   )
