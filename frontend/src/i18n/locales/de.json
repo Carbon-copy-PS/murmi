@@ -10,7 +10,8 @@
     "disagree": "Ablehnen",
     "neutral": "Neutral",
     "stronglyAgree": "Stimme voll zu",
-    "stronglyDisagree": "Lehne stark ab"
+    "stronglyDisagree": "Lehne stark ab",
+    "back": "Zurück"
   },
   "room": {
     "status": {

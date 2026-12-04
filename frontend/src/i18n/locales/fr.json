@@ -10,7 +10,8 @@
     "disagree": "Pas d'accord",
     "neutral": "Neutre",
     "stronglyAgree": "Tout à fait d'accord",
-    "stronglyDisagree": "Pas du tout d'accord"
+    "stronglyDisagree": "Pas du tout d'accord",
+    "back": "Retour"
   },
   "room": {
     "status": {

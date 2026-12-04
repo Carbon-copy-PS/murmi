@@ -10,7 +10,8 @@
     "disagree": "不同意",
     "neutral": "中立",
     "stronglyAgree": "非常同意",
-    "stronglyDisagree": "非常不同意"
+    "stronglyDisagree": "非常不同意",
+    "back": "返回"
   },
   "room": {
     "status": {

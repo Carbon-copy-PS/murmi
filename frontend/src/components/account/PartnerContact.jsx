@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import BackLink from './BackLink'
 import { loadTurnstile, preconnectTurnstile } from '../../utils/turnstile'
 
 const INTERESTS = ['protocol', 'sponsored_feature', 'facilitation', 'self_hosting', 'sla', 'ai_hours']
@@ -135,6 +136,7 @@ export function PartnerPage() {
   const { t } = useTranslation()
   return (
     <main className="programme-page" data-testid="partner-page">
+      <BackLink />
       <h1>{t('partner.title')}</h1>
       <p className="programme-lead">{t('partner.lead')}</p>
       <PartnerContact />

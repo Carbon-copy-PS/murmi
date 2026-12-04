@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import BackLink from './BackLink'
 
 const CATEGORIES = [
   'association',
@@ -85,6 +86,7 @@ export default function NonprofitForm() {
 
   return (
     <main className="programme-page" data-testid="nonprofit-page">
+      <BackLink />
       <h1>{t('nonprofit.title')}</h1>
       <p className="programme-lead">{t('nonprofit.lead')}</p>
       <p className="programme-note">{t('nonprofit.review')}</p>

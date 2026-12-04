@@ -10,7 +10,8 @@
     "disagree": "Disagree",
     "neutral": "Neutral",
     "stronglyAgree": "Strongly agree",
-    "stronglyDisagree": "Strongly disagree"
+    "stronglyDisagree": "Strongly disagree",
+    "back": "Back"
   },
   "room": {
     "status": {
