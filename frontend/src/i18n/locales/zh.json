@@ -1153,7 +1153,9 @@
       "approved": "您的 50% 折扣已生效。",
       "approvedUntil": "您的 50% 折扣有效至 {{date}}。",
       "pending": "您的申請正在審核中。",
-      "rejected": "您上次的申請未獲批准。"
+      "rejected": "您上次的申請未獲批准。",
+      "badgeApproved": "已生效",
+      "badgePending": "審核中"
     },
     "history": {
       "title": "會議",
@@ -1170,7 +1172,9 @@
       "archive": "封存",
       "unarchive": "還原",
       "archiveLocked": "封存功能包含在 Organisation 方案中。",
-      "hostName": "主持人"
+      "hostName": "主持人",
+      "emptyLead": "建立房間並分享代碼，你的場次就會顯示在這裡。",
+      "emptyCta": "主持你的第一場"
     },
     "organisation": {
       "title": "組織",
@@ -1183,6 +1187,21 @@
       "delete": "刪除帳戶",
       "confirmTitle": "要刪除您的帳戶嗎？",
       "confirmText": "您的訂閱將被取消，登入資料將被移除。此操作無法復原。"
+    },
+    "stats": {
+      "label": "概覽",
+      "timeLeft": "剩餘討論時間",
+      "sessions_one": "已主持場次",
+      "sessions_other": "已主持場次",
+      "participants_one": "觸及參與者",
+      "participants_other": "觸及參與者",
+      "minutes_one": "討論分鐘數",
+      "minutes_other": "討論分鐘數",
+      "usedPct": "已使用 {{pct}}% 的討論時間"
+    },
+    "upsell": {
+      "title": "需要更多時間？",
+      "text": "Community 每月提供 3 小時，只需 CHF 12。"
     }
   },
   "billing": {

@@ -1153,7 +1153,9 @@
       "approved": "Il tuo sconto del 50% è attivo.",
       "approvedUntil": "Il tuo sconto del 50% è attivo fino al {{date}}.",
       "pending": "La tua richiesta è in fase di revisione.",
-      "rejected": "La tua ultima richiesta non è stata approvata."
+      "rejected": "La tua ultima richiesta non è stata approvata.",
+      "badgeApproved": "Attivo",
+      "badgePending": "In revisione"
     },
     "history": {
       "title": "Sessioni",
@@ -1170,7 +1172,9 @@
       "archive": "Archivia",
       "unarchive": "Ripristina",
       "archiveLocked": "L'archiviazione è inclusa nel piano Organisation.",
-      "hostName": "Host"
+      "hostName": "Host",
+      "emptyLead": "Apri una stanza, condividi il codice e le tue sessioni appariranno qui.",
+      "emptyCta": "Conduci la tua prima sessione"
     },
     "organisation": {
       "title": "Organizzazione",
@@ -1183,6 +1187,21 @@
       "delete": "Elimina l'account",
       "confirmTitle": "Eliminare l'account?",
       "confirmText": "Il tuo abbonamento viene annullato e l'accesso rimosso. L'operazione è irreversibile."
+    },
+    "stats": {
+      "label": "In sintesi",
+      "timeLeft": "Tempo di discussione rimanente",
+      "sessions_one": "Sessione condotta",
+      "sessions_other": "Sessioni condotte",
+      "participants_one": "Partecipante raggiunto",
+      "participants_other": "Partecipanti raggiunti",
+      "minutes_one": "Minuto di discussione",
+      "minutes_other": "Minuti di discussione",
+      "usedPct": "{{pct}}% del tuo tempo di discussione utilizzato"
+    },
+    "upsell": {
+      "title": "Ti serve più tempo?",
+      "text": "Community ti offre 3 h al mese per CHF 12."
     }
   },
   "billing": {

@@ -26,6 +26,51 @@ function errorText(t, code) {
   return t(`pricing.errors.${code}`, { defaultValue: t('pricing.errors.unknown') })
 }
 
+function Icon({ children }) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {children}
+    </svg>
+  )
+}
+const PlusIcon = () => <Icon><path d="M12 5v14M5 12h14" /></Icon>
+const ArrowIcon = () => <Icon><path d="M5 12h14M13 6l6 6-6 6" /></Icon>
+const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></Icon>
+const RoomIcon = () => <Icon><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4h0a2 2 0 0 1-2-2z" /></Icon>
+const PeopleIcon = () => <Icon><circle cx="9" cy="9" r="3.2" /><path d="M3.5 19a5.5 5.5 0 0 1 11 0" /><path d="M16 6.2a3 3 0 0 1 0 5.6M17.5 19a5 5 0 0 0-2.2-4.1" /></Icon>
+const WaveIcon = () => <Icon><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2" /></Icon>
+
+/** Same input rules as formatDate: epoch seconds or an ISO string. */
+function toDate(value) {
+  if (!value) return null
+  const date = typeof value === 'number' ? new Date(value * 1000) : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+/** Share of the allowance used, as a ring. */
+function UsageRing({ pct, low, label }) {
+  const r = 26
+  const c = 2 * Math.PI * r
+  const used = Math.max(0, Math.min(100, pct))
+  return (
+    <div className={`dash-ring${low ? ' is-low' : ''}`} role="img" aria-label={label}>
+      <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+        <circle className="dash-ring-track" cx="32" cy="32" r={r} />
+        {used > 0 && <circle
+          className="dash-ring-fill"
+          cx="32"
+          cy="32"
+          r={r}
+          strokeDasharray={`${(c * used) / 100} ${c}`}
+          transform="rotate(-90 32 32)"
+        />}
+      </svg>
+      <span className="dash-ring-text">{used}%</span>
+    </div>
+  )
+}
+
 /** Organiser dashboard (/dashboard): plan, time, passes, nonprofit, history, billing, account. */
 export default function HostDashboard() {
   const { t, i18n } = useTranslation()
@@ -152,6 +197,14 @@ export default function HostDashboard() {
   const allowance = Number(account?.allowanceMinutes || 0)
   const usedPct = allowance > 0 ? Math.min(100, Math.round((used / allowance) * 100)) : 0
   const nonprofitStatus = nonprofit?.nonprofitStatus || account?.nonprofitStatus || 'none'
+  const totals = (history || []).reduce(
+    (sum, item) => ({
+      sessions: sum.sessions + 1,
+      participants: sum.participants + (item.participantCount || 0),
+      minutes: sum.minutes + Math.round(item.billedMinutes || 0),
+    }),
+    { sessions: 0, participants: 0, minutes: 0 },
+  )
 
   return (
     <div className="pricing dash" data-testid="host-dashboard">
@@ -189,10 +242,19 @@ export default function HostDashboard() {
 
         {signedIn && (
           <>
-            <header className="dash-head">
-              <p className="pricing-kicker">{t('dashboard.kicker')}</p>
-              <h1 className="pricing-h1 dash-title">{t('dashboard.title')}</h1>
-              <p className="pp-who">{account.email}</p>
+            <header className="dash-hero">
+              <div className="dash-hero-text">
+                <p className="pricing-kicker">{t('dashboard.kicker')}</p>
+                <h1 className="pricing-h1 dash-title">{t('dashboard.title')}</h1>
+                <p className="dash-hero-email">{account.email}</p>
+              </div>
+              <div className="dash-hero-actions">
+                <a className="billing-btn is-primary dash-cta" href="/?host=1" data-testid="dash-host">
+                  <PlusIcon />
+                  {t('nav.host')}
+                </a>
+                <a className="billing-btn dash-ghost" href="/pricing">{t('dashboard.seePlans')}</a>
+              </div>
             </header>
 
             {error && <p className="pricing-error" role="alert">{error}</p>}
@@ -209,176 +271,246 @@ export default function HostDashboard() {
               </section>
             )}
 
-            <section className="dash-card" data-testid="dash-plan">
-              <div className="dash-row">
-                <div>
-                  <p className="pricing-kicker">{t('dashboard.yourPlan')}</p>
-                  <h2 className="dash-plan-name">{planName}</h2>
-                </div>
-                <div className="dash-actions">
-                  <a className="billing-btn is-primary" href="/?host=1" data-testid="dash-host">{t('nav.host')}</a>
-                  <a className="billing-btn" href="/pricing">{t('dashboard.seePlans')}</a>
-                </div>
-              </div>
-
+            <section className="dash-stats" aria-label={t('dashboard.stats.label')} data-testid="dash-stats">
               {account.billingMode === 'on' && (
-                <>
-                  <div className="dash-meter" aria-hidden="true">
-                    <span style={{ width: `${usedPct}%` }} />
-                  </div>
-                  <p className="dash-meter-text" data-testid="dash-minutes">
-                    <strong>{formatTimeLeft(account.minutesLeft, t)}</strong>
-                    {' · '}
-                    {isFree
-                      ? t('dashboard.usedTrial', { used, allowance })
-                      : t('dashboard.usedPeriod', { used, allowance })}
-                  </p>
-                  <p className="dash-fine">{t('pricing.usageExplainer')}</p>
-                </>
-              )}
-
-              <ul className="dash-facts">
-                {!isFree && account.periodEnd && (
-                  <li data-testid="dash-period-end">
-                    {account.cancelAtPeriodEnd
-                      ? t('dashboard.endsOn', { date: formatDate(account.periodEnd, language) })
-                      : t('dashboard.renewsOn', { date: formatDate(account.periodEnd, language) })}
-                  </li>
-                )}
-                {isFree && <li>{t('dashboard.freeOnce')}</li>}
-                {account.pendingPlanId && account.periodEnd && (
-                  <li data-testid="dash-pending">
-                    {t('dashboard.pendingChange', { plan: pendingName, date: formatDate(account.periodEnd, language) })}
-                  </li>
-                )}
-                {plan?.retentionDays != null && <li>{t('dashboard.retention', { count: plan.retentionDays })}</li>}
-              </ul>
-
-              {hasBilling && (
-                <div className="dash-actions">
-                  <button type="button" className="billing-btn" disabled={Boolean(busy)} onClick={() => portal('manage')} data-testid="dash-manage">
-                    {busy === 'manage' ? t('pricing.cta.working') : t('dashboard.manageBilling')}
-                  </button>
+                <div className={`dash-stat is-accent${usedPct >= 80 ? ' is-low' : ''}`}>
+                  <span className="dash-stat-icon" aria-hidden="true"><ClockIcon /></span>
+                  <span className="dash-stat-value">{formatTimeLeft(account.minutesLeft, t)}</span>
+                  <span className="dash-stat-label">{t('dashboard.stats.timeLeft')}</span>
                 </div>
               )}
-            </section>
-
-            {(account.passes || []).length > 0 && (
-              <section className="dash-card" data-testid="dash-passes">
-                <h2 className="dash-h">{t('dashboard.passes.title')}</h2>
-                <ul className="dash-list">
-                  {account.passes.map((p) => (
-                    <li key={p.id} className="dash-list-row">
-                      <span>{t('pricing.eventPass.name')}</span>
-                      <span className="dash-muted">
-                        {t('dashboard.passes.row', {
-                          left: formatTimeLeft(p.minutesLeft, t),
-                          date: formatDate(p.expiresAt, language),
-                        })}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="dash-fine">{t('dashboard.passes.hint')}</p>
-              </section>
-            )}
-
-            <section className="dash-card" data-testid="dash-nonprofit">
-              <h2 className="dash-h">{t('dashboard.nonprofit.title')}</h2>
-              {nonprofitStatus === 'approved' ? (
-                <p>
-                  {nonprofit?.nonprofitUntil
-                    ? t('dashboard.nonprofit.approvedUntil', { date: formatDate(nonprofit.nonprofitUntil, language) })
-                    : t('dashboard.nonprofit.approved')}
-                </p>
-              ) : nonprofitStatus === 'pending' ? (
-                <p>{t('dashboard.nonprofit.pending')}</p>
-              ) : (
-                <p>
-                  {nonprofitStatus === 'rejected' && <>{t('dashboard.nonprofit.rejected')} </>}
-                  <a href="/nonprofit">{t('pricing.nonprofit')}</a>
-                </p>
-              )}
-            </section>
-
-            <section className="dash-card" data-testid="dash-history">
-              <div className="dash-row">
-                <h2 className="dash-h">{t('dashboard.history.title')}</h2>
-                {archivedCount > 0 && (
-                  <label className="dash-toggle">
-                    <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-                    {t('dashboard.history.showArchived', { count: archivedCount })}
-                  </label>
-                )}
+              <div className="dash-stat">
+                <span className="dash-stat-icon" aria-hidden="true"><RoomIcon /></span>
+                <span className="dash-stat-value">{history === null ? '–' : totals.sessions}</span>
+                <span className="dash-stat-label">{t('dashboard.stats.sessions', { count: totals.sessions })}</span>
               </div>
-              {history === null && <p className="dash-muted" role="status">{t('host.checking')}</p>}
-              {history && visibleHistory.length === 0 && <p className="dash-muted">{t('dashboard.history.empty')}</p>}
-              {visibleHistory.length > 0 && (
-                <ul className="dash-list">
-                  {visibleHistory.map((item) => {
-                    const expired = item.expiresAt != null && item.expiresAt * 1000 < Date.now()
-                    return (
-                      <li key={item.id} className="dash-session" data-testid={`dash-session-${item.id}`}>
-                        <div className="dash-session-main">
-                          <span className="dash-session-topic">{item.topic || t('dashboard.history.untitled')}</span>
-                          <span className="dash-muted">
-                            {formatDate(item.createdAt, language)}
-                            {' · '}
-                            {t('dashboard.history.minutes', { count: Math.round(item.billedMinutes || 0) })}
-                            {' · '}
-                            {t('dashboard.history.participants', { count: item.participantCount || 0 })}
-                            {item.archived && <> · {t('dashboard.history.archived')}</>}
-                            {expired && <> · {t('dashboard.history.expired')}</>}
-                          </span>
-                        </div>
-                        <div className="dash-session-actions">
-                          <button type="button" className="billing-btn" disabled={expired} onClick={() => openSession(item)}>
-                            {t('dashboard.history.open')}
-                          </button>
-                          {canArchive && (
-                            <button
-                              type="button"
-                              className="billing-btn"
-                              disabled={busy === `archive:${item.id}`}
-                              onClick={() => toggleArchive(item)}
-                            >
-                              {item.archived ? t('dashboard.history.unarchive') : t('dashboard.history.archive')}
-                            </button>
-                          )}
-                        </div>
+              <div className="dash-stat">
+                <span className="dash-stat-icon" aria-hidden="true"><PeopleIcon /></span>
+                <span className="dash-stat-value">{history === null ? '–' : totals.participants}</span>
+                <span className="dash-stat-label">{t('dashboard.stats.participants', { count: totals.participants })}</span>
+              </div>
+              <div className="dash-stat">
+                <span className="dash-stat-icon" aria-hidden="true"><WaveIcon /></span>
+                <span className="dash-stat-value">{history === null ? '–' : totals.minutes}</span>
+                <span className="dash-stat-label">{t('dashboard.stats.minutes', { count: totals.minutes })}</span>
+              </div>
+            </section>
+
+            <div className="dash-cols">
+              <div className="dash-col-main">
+                <section className="dash-card dash-sessions" data-testid="dash-history">
+                  <div className="dash-row">
+                    <h2 className="dash-h">{t('dashboard.history.title')}</h2>
+                    {archivedCount > 0 && (
+                      <label className="dash-toggle">
+                        <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+                        {t('dashboard.history.showArchived', { count: archivedCount })}
+                      </label>
+                    )}
+                  </div>
+                  {history === null && <p className="dash-muted" role="status">{t('host.checking')}</p>}
+                  {history && visibleHistory.length === 0 && (
+                    <div className="dash-empty">
+                      <span className="dash-empty-icon" aria-hidden="true"><RoomIcon /></span>
+                      <p className="dash-empty-title">{t('dashboard.history.empty')}</p>
+                      <p className="dash-muted">{t('dashboard.history.emptyLead')}</p>
+                      <a className="billing-btn is-primary dash-cta" href="/?host=1">
+                        <PlusIcon />
+                        {t('dashboard.history.emptyCta')}
+                      </a>
+                    </div>
+                  )}
+                  {visibleHistory.length > 0 && (
+                    <ul className="dash-list dash-session-list">
+                      {visibleHistory.map((item) => {
+                        const expired = item.expiresAt != null && item.expiresAt * 1000 < Date.now()
+                        const created = toDate(item.createdAt)
+                        return (
+                          <li
+                            key={item.id}
+                            className={`dash-session${expired ? ' is-expired' : ''}`}
+                            data-testid={`dash-session-${item.id}`}
+                          >
+                            <span className="dash-date" aria-hidden="true">
+                              <span className="dash-date-day">{created ? created.getDate() : '–'}</span>
+                              <span className="dash-date-month">
+                                {created ? created.toLocaleDateString(language, { month: 'short' }) : ''}
+                              </span>
+                            </span>
+                            <div className="dash-session-main">
+                              <span className="dash-session-topic">{item.topic || t('dashboard.history.untitled')}</span>
+                              <span className="dash-session-meta">
+                                <span className="dash-sr">{formatDate(item.createdAt, language)}</span>
+                                <span className="dash-chip">
+                                  <WaveIcon />
+                                  {t('dashboard.history.minutes', { count: Math.round(item.billedMinutes || 0) })}
+                                </span>
+                                <span className="dash-chip">
+                                  <PeopleIcon />
+                                  {t('dashboard.history.participants', { count: item.participantCount || 0 })}
+                                </span>
+                                {item.archived && <span className="dash-pill">{t('dashboard.history.archived')}</span>}
+                                {expired && <span className="dash-pill is-muted">{t('dashboard.history.expired')}</span>}
+                              </span>
+                            </div>
+                            <div className="dash-session-actions">
+                              <button type="button" className="billing-btn dash-open" disabled={expired} onClick={() => openSession(item)}>
+                                {t('dashboard.history.open')}
+                                <ArrowIcon />
+                              </button>
+                              {canArchive && (
+                                <button
+                                  type="button"
+                                  className="billing-btn"
+                                  disabled={busy === `archive:${item.id}`}
+                                  onClick={() => toggleArchive(item)}
+                                >
+                                  {item.archived ? t('dashboard.history.unarchive') : t('dashboard.history.archive')}
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </section>
+              </div>
+
+              <aside className="dash-col-side">
+                <section className="dash-card dash-plan" data-testid="dash-plan">
+                  <div className="dash-plan-head">
+                    <div>
+                      <p className="pricing-kicker">{t('dashboard.yourPlan')}</p>
+                      <h2 className="dash-plan-name">{planName}</h2>
+                    </div>
+                    {account.billingMode === 'on' && (
+                      <UsageRing pct={usedPct} low={usedPct >= 80} label={t('dashboard.stats.usedPct', { pct: usedPct })} />
+                    )}
+                  </div>
+
+                  {account.billingMode === 'on' && (
+                    <>
+                      <p className="dash-meter-text" data-testid="dash-minutes">
+                        <strong>{formatTimeLeft(account.minutesLeft, t)}</strong>
+                        {' · '}
+                        {isFree
+                          ? t('dashboard.usedTrial', { used, allowance })
+                          : t('dashboard.usedPeriod', { used, allowance })}
+                      </p>
+                      <div className="dash-meter" aria-hidden="true">
+                        <span className={usedPct >= 80 ? 'is-low' : ''} style={{ width: `${usedPct}%` }} />
+                      </div>
+                      <p className="dash-fine">{t('pricing.usageExplainer')}</p>
+                    </>
+                  )}
+
+                  <ul className="dash-facts">
+                    {!isFree && account.periodEnd && (
+                      <li data-testid="dash-period-end">
+                        {account.cancelAtPeriodEnd
+                          ? t('dashboard.endsOn', { date: formatDate(account.periodEnd, language) })
+                          : t('dashboard.renewsOn', { date: formatDate(account.periodEnd, language) })}
                       </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </section>
+                    )}
+                    {isFree && <li>{t('dashboard.freeOnce')}</li>}
+                    {account.pendingPlanId && account.periodEnd && (
+                      <li data-testid="dash-pending">
+                        {t('dashboard.pendingChange', { plan: pendingName, date: formatDate(account.periodEnd, language) })}
+                      </li>
+                    )}
+                    {plan?.retentionDays != null && <li>{t('dashboard.retention', { count: plan.retentionDays })}</li>}
+                  </ul>
 
-            {priority && (config.dpaUrl || config.supportPriorityEmail) && (
-              <section className="dash-card" data-testid="dash-organisation">
-                <h2 className="dash-h">{t('dashboard.organisation.title')}</h2>
-                <ul className="dash-facts">
-                  {config.dpaUrl && (
-                    <li><a href={config.dpaUrl} target="_blank" rel="noopener noreferrer">{t('dashboard.organisation.dpa')}</a></li>
+                  {isFree && account.billingMode === 'on' && (
+                    <a className="dash-upsell" href="/pricing" data-testid="dash-upsell">
+                      <span>
+                        <strong>{t('dashboard.upsell.title')}</strong>
+                        <span className="dash-muted">{t('dashboard.upsell.text')}</span>
+                      </span>
+                      <ArrowIcon />
+                    </a>
                   )}
-                  {config.supportPriorityEmail && (
-                    <li>
-                      <a href={`mailto:${config.supportPriorityEmail}`}>{t('dashboard.organisation.support')}</a>
-                      {' '}<span className="dash-muted">{config.supportPriorityEmail}</span>
-                    </li>
-                  )}
-                </ul>
-              </section>
-            )}
 
-            <section className="dash-card dash-danger" data-testid="dash-account">
-              <h2 className="dash-h">{t('dashboard.account.title')}</h2>
-              <p className="dash-muted">{t('dashboard.account.deleteHint')}</p>
-              <div className="dash-actions">
-                <button type="button" className="billing-btn is-danger" disabled={Boolean(busy)} onClick={() => setConfirmDelete(true)} data-testid="dash-delete">
-                  {t('dashboard.account.delete')}
-                </button>
-              </div>
-            </section>
+                  {hasBilling && (
+                    <div className="dash-actions">
+                      <button type="button" className="billing-btn" disabled={Boolean(busy)} onClick={() => portal('manage')} data-testid="dash-manage">
+                        {busy === 'manage' ? t('pricing.cta.working') : t('dashboard.manageBilling')}
+                      </button>
+                    </div>
+                  )}
+                </section>
+
+                {(account.passes || []).length > 0 && (
+                  <section className="dash-card" data-testid="dash-passes">
+                    <h2 className="dash-h">{t('dashboard.passes.title')}</h2>
+                    <ul className="dash-list">
+                      {account.passes.map((p) => (
+                        <li key={p.id} className="dash-list-row">
+                          <span>{t('pricing.eventPass.name')}</span>
+                          <span className="dash-muted">
+                            {t('dashboard.passes.row', {
+                              left: formatTimeLeft(p.minutesLeft, t),
+                              date: formatDate(p.expiresAt, language),
+                            })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="dash-fine">{t('dashboard.passes.hint')}</p>
+                  </section>
+                )}
+
+                <section className="dash-card dash-nonprofit" data-testid="dash-nonprofit">
+                  <div className="dash-row">
+                    <h2 className="dash-h">{t('dashboard.nonprofit.title')}</h2>
+                    {nonprofitStatus === 'approved' && <span className="dash-pill is-ok">{t('dashboard.nonprofit.badgeApproved')}</span>}
+                    {nonprofitStatus === 'pending' && <span className="dash-pill is-warn">{t('dashboard.nonprofit.badgePending')}</span>}
+                  </div>
+                  {nonprofitStatus === 'approved' ? (
+                    <p>
+                      {nonprofit?.nonprofitUntil
+                        ? t('dashboard.nonprofit.approvedUntil', { date: formatDate(nonprofit.nonprofitUntil, language) })
+                        : t('dashboard.nonprofit.approved')}
+                    </p>
+                  ) : nonprofitStatus === 'pending' ? (
+                    <p>{t('dashboard.nonprofit.pending')}</p>
+                  ) : (
+                    <p>
+                      {nonprofitStatus === 'rejected' && <>{t('dashboard.nonprofit.rejected')} </>}
+                      <a href="/nonprofit">{t('pricing.nonprofit')}</a>
+                    </p>
+                  )}
+                </section>
+
+                {priority && (config.dpaUrl || config.supportPriorityEmail) && (
+                  <section className="dash-card" data-testid="dash-organisation">
+                    <h2 className="dash-h">{t('dashboard.organisation.title')}</h2>
+                    <ul className="dash-facts">
+                      {config.dpaUrl && (
+                        <li><a href={config.dpaUrl} target="_blank" rel="noopener noreferrer">{t('dashboard.organisation.dpa')}</a></li>
+                      )}
+                      {config.supportPriorityEmail && (
+                        <li>
+                          <a href={`mailto:${config.supportPriorityEmail}`}>{t('dashboard.organisation.support')}</a>
+                          {' '}<span className="dash-muted">{config.supportPriorityEmail}</span>
+                        </li>
+                      )}
+                    </ul>
+                  </section>
+                )}
+
+                <section className="dash-card dash-danger" data-testid="dash-account">
+                  <h2 className="dash-h">{t('dashboard.account.title')}</h2>
+                  <p className="dash-muted">{t('dashboard.account.deleteHint')}</p>
+                  <div className="dash-actions">
+                    <button type="button" className="billing-btn is-danger" disabled={Boolean(busy)} onClick={() => setConfirmDelete(true)} data-testid="dash-delete">
+                      {t('dashboard.account.delete')}
+                    </button>
+                  </div>
+                </section>
+              </aside>
+            </div>
           </>
         )}
       </main>

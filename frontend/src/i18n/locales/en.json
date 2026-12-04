@@ -1153,7 +1153,9 @@
       "approved": "Your 50% discount is active.",
       "approvedUntil": "Your 50% discount is active until {{date}}.",
       "pending": "Your application is being reviewed.",
-      "rejected": "Your last application was not approved."
+      "rejected": "Your last application was not approved.",
+      "badgeApproved": "Active",
+      "badgePending": "In review"
     },
     "history": {
       "title": "Sessions",
@@ -1170,7 +1172,9 @@
       "archive": "Archive",
       "unarchive": "Restore",
       "archiveLocked": "Archiving is included in the Organisation plan.",
-      "hostName": "Host"
+      "hostName": "Host",
+      "emptyLead": "Start a room, share the code, and your sessions will appear here.",
+      "emptyCta": "Host your first session"
     },
     "organisation": {
       "title": "Organisation",
@@ -1183,6 +1187,21 @@
       "delete": "Delete account",
       "confirmTitle": "Delete your account?",
       "confirmText": "Your subscription is cancelled and your sign-in is removed. This cannot be undone."
+    },
+    "stats": {
+      "label": "At a glance",
+      "timeLeft": "Discussion time left",
+      "sessions_one": "Session hosted",
+      "sessions_other": "Sessions hosted",
+      "participants_one": "Participant reached",
+      "participants_other": "Participants reached",
+      "minutes_one": "Minute of discussion",
+      "minutes_other": "Minutes of discussion",
+      "usedPct": "{{pct}}% of your discussion time used"
+    },
+    "upsell": {
+      "title": "Need more time?",
+      "text": "Community gives you 3 h every month for CHF 12."
     }
   },
   "billing": {

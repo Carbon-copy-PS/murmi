@@ -1153,7 +1153,9 @@
       "approved": "Dein Rabatt von 50 % ist aktiv.",
       "approvedUntil": "Dein Rabatt von 50 % ist bis {{date}} aktiv.",
       "pending": "Dein Antrag wird geprüft.",
-      "rejected": "Dein letzter Antrag wurde nicht genehmigt."
+      "rejected": "Dein letzter Antrag wurde nicht genehmigt.",
+      "badgeApproved": "Aktiv",
+      "badgePending": "In Prüfung"
     },
     "history": {
       "title": "Sitzungen",
@@ -1170,7 +1172,9 @@
       "archive": "Archivieren",
       "unarchive": "Wiederherstellen",
       "archiveLocked": "Archivieren ist im Organisation-Plan enthalten.",
-      "hostName": "Host"
+      "hostName": "Host",
+      "emptyLead": "Starte einen Raum, teile den Code, und deine Sitzungen erscheinen hier.",
+      "emptyCta": "Erste Sitzung starten"
     },
     "organisation": {
       "title": "Organisation",
@@ -1183,6 +1187,21 @@
       "delete": "Konto löschen",
       "confirmTitle": "Konto löschen?",
       "confirmText": "Dein Abo wird gekündigt und deine Anmeldung entfernt. Das kann nicht rückgängig gemacht werden."
+    },
+    "stats": {
+      "label": "Auf einen Blick",
+      "timeLeft": "Verbleibende Diskussionszeit",
+      "sessions_one": "Durchgeführte Sitzung",
+      "sessions_other": "Durchgeführte Sitzungen",
+      "participants_one": "Erreichte Person",
+      "participants_other": "Erreichte Personen",
+      "minutes_one": "Minute Diskussion",
+      "minutes_other": "Minuten Diskussion",
+      "usedPct": "{{pct}} % deiner Diskussionszeit verbraucht"
+    },
+    "upsell": {
+      "title": "Mehr Zeit nötig?",
+      "text": "Community bietet dir 3 Std. pro Monat für CHF 12."
     }
   },
   "billing": {
