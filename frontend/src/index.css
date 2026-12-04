@@ -5522,11 +5522,21 @@ body:has(.modal-backdrop) {
   text-align: center;
   color: var(--ds-text);
   letter-spacing: -0.01em;
+  /* Use the card's full height (it is a fixed-height flex column) instead of a fixed
+     cap that clipped the fifth line; long statements step the font down below. */
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
   overflow-y: auto;
-  max-height: 9.5rem;
+  overscroll-behavior: contain;
   min-width: 0;
   width: 100%;
 }
+
+.swipe-text.long { font-size: 1.15rem; line-height: 1.42; }
+.swipe-text.xlong { font-size: 1rem; line-height: 1.4; }
+.swipe-area.fs .swipe-text.long { font-size: clamp(1.15rem, 3.6vw, 1.45rem); }
+.swipe-area.fs .swipe-text.xlong { font-size: clamp(1.02rem, 3vw, 1.25rem); }
 
 .swipe-tint {
   position: absolute;
@@ -5948,12 +5958,16 @@ body:has(.modal-backdrop) {
 @media (min-width: 640px) {
   .swipe-stack { height: 340px; }
   .swipe-text { font-size: 1.42rem; }
+  .swipe-text.long { font-size: 1.25rem; }
+  .swipe-text.xlong { font-size: 1.08rem; }
 }
 
 @media (max-width: 420px) {
   .swipe-area { gap: 1rem; }
   .swipe-stack { height: 280px; }
   .swipe-text { font-size: 1.18rem; }
+  .swipe-text.long { font-size: 1.05rem; }
+  .swipe-text.xlong { font-size: 0.95rem; }
   .swipe-circle { width: 60px; height: 60px; }
   .swipe-circle.pass { width: 48px; height: 48px; }
   .swipe-controls { gap: 1.35rem; }
