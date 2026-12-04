@@ -98,6 +98,7 @@ async def auth_me(request: Request, background: BackgroundTasks):
         # Re-fetch a stale subscription after the reply (missed webhooks self-heal).
         billing.mark_resync(host_id, now)
         background.add_task(billing.resync, host_id)
+    await accounts.auto_verify_if_optional(host_id)
     return accounts.account_payload(host_id)
 
 
@@ -117,6 +118,7 @@ async def auth_signup(body: SignupRequest, request: Request, response: Response)
 async def auth_login(body: LoginRequest, request: Request, response: Response):
     try:
         host = await accounts.authenticate(body.email, body.password)
+        await accounts.auto_verify_if_optional(host.id)
     except AccountError as exc:
         raise account_http_error(exc) from exc
     set_host_cookie(response, host.id, request)

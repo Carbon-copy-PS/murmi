@@ -44,6 +44,13 @@ RESET_TOKEN_TTL = timedelta(hours=1)
 SIGNUPS_PER_IP_PER_DAY = 5
 
 
+def email_verification_required() -> bool:
+    """EMAIL_VERIFICATION_REQUIRED=false skips the confirm-your-email step (temporary,
+    until outgoing mail is configured). Any other value, or unset, keeps it required."""
+    raw = os.environ.get("EMAIL_VERIFICATION_REQUIRED", "").strip().lower()
+    return raw not in ("0", "false", "off", "no")
+
+
 def signups_per_ip_per_day() -> int:
     """Sign-ups allowed per network per 24 h. SIGNUPS_PER_IP_PER_DAY overrides the
     default (useful for local QA); invalid or non-positive values fall back to 5."""
@@ -626,8 +633,22 @@ class AccountDirectory:
             self.by_email[normalized] = host.id
         finally:
             self._pending_signups.pop(normalized, None)
-        await self.send_verification(host)
+        if email_verification_required():
+            await self.send_verification(host)
+        else:
+            # Verification switched off: treat the address as confirmed now. The trial is
+            # still decided here, once per canonical email, as at normal verification.
+            host = await self._commit_verified(host, self._now())
         return host
+
+    async def auto_verify_if_optional(self, host_id: str | None) -> None:
+        """While verification is switched off, confirm accounts that signed up while it
+        was on, so they are not left stuck on the check-your-email step."""
+        if email_verification_required() or not host_id:
+            return
+        host = self.get(host_id)
+        if host is not None and host.email_verified_at is None and host.deleted_at is None:
+            await self._commit_verified(host, self._now())
 
     async def authenticate(self, email: str, password: str) -> Host:
         normalized = normalize_email(email)

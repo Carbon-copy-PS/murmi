@@ -741,6 +741,12 @@ def startup_safety_checks(db_enabled: bool, *, warn: bool = True) -> None:
         raise RuntimeError("BILLING_MODE=on requires Postgres")
     _public_url_check()
     _admin_safety_checks(warn=warn)
+    from .accounts import email_verification_required
+    if warn and not email_verification_required():
+        print(
+            "WARNING: EMAIL_VERIFICATION_REQUIRED=false: organisers are not asked to confirm "
+            "their email (the pricing brief requires it). Turn it back on once mail is set up."
+        )
     secret = os.environ.get("HOST_AUTH_SECRET", "").strip()
     public_url = os.environ.get("PUBLIC_BASE_URL", "").strip().lower()
     if not billing_enabled():

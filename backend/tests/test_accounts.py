@@ -666,3 +666,38 @@ class StartupChecksTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VerificationSwitchTests(AccountTestBase):
+    def off(self):
+        patch = mock.patch.dict(os.environ, {"EMAIL_VERIFICATION_REQUIRED": "false"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_switch_values(self):
+        for value, required in (("", True), ("true", True), ("1", True), ("false", False),
+                                ("0", False), ("off", False), ("No", False)):
+            with mock.patch.dict(os.environ, {"EMAIL_VERIFICATION_REQUIRED": value}):
+                self.assertEqual(accounts_mod.email_verification_required(), required, value)
+
+    def test_signup_is_verified_with_trial_and_no_mail_when_off(self):
+        self.off()
+        data = self.signup("fresh@example.com").json()
+        self.assertTrue(data["emailVerified"])
+        self.assertEqual(data["trialMinutesLeft"], 30)
+        self.assertEqual(self.outbox, [])
+
+    def test_alias_still_gets_no_second_trial_when_off(self):
+        self.off()
+        self.signup("b@gmail.com")
+        alias = self.signup("b+x@gmail.com", client=TestClient(app)).json()
+        self.assertTrue(alias["emailVerified"])
+        self.assertEqual(alias["trialMinutesLeft"], 0)
+
+    def test_stuck_unverified_account_is_confirmed_at_next_me(self):
+        response = self.signup("stuck@example.com")
+        self.assertFalse(response.json()["emailVerified"])
+        self.off()
+        me = self.client.get("/api/auth/me").json()
+        self.assertTrue(me["emailVerified"])
+        self.assertEqual(me["trialMinutesLeft"], 30)
