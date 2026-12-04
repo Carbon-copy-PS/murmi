@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 import stripe
 
-from backend.app import billing, mailer
+from backend.app import admin_auth, billing, mailer
 from backend.app.accounts import Subscription, accounts
 from backend.app.entitlements import set_account_state_provider
 from backend.app.main import app, sessions
@@ -225,6 +225,8 @@ class StripeBillingBase(unittest.TestCase):
         self.addCleanup(sender.stop)
         accounts.reset()
         self.addCleanup(accounts.reset)
+        admin_auth.reset_state()  # Bearer failures are throttled per address
+        self.addCleanup(admin_auth.reset_state)
         ledger.reset()
         set_account_state_provider(accounts.state)
         billing.reset_state()
@@ -1285,6 +1287,10 @@ class Task12BackendTests(StripeBillingBase):
         env = mock.patch.dict(os.environ, {"ADMIN_TOKEN": "admin-secret"})
         env.start()
         self.addCleanup(env.stop)
+        # BASE is a public https host; the debit QA tool only exists off public deployments.
+        local = mock.patch("backend.app.main.is_public_deployment", return_value=False)
+        local.start()
+        self.addCleanup(local.stop)
 
     def test_config_exposes_dpa_and_priority_support(self):
         with mock.patch.dict(os.environ, {"DPA_URL": " https://murmi.test/dpa.pdf ",

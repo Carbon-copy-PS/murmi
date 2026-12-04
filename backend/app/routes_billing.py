@@ -748,6 +748,10 @@ async def admin_debit(body: DebitRequest):
     through that stream exactly as audio would: 80 % warning, grace, pause. Without one,
     the account counters are debited directly. The owner gets fresh plan/billing state.
     """
+    from .main import is_public_deployment  # late import: main imports this module
+
+    if is_public_deployment():  # QA tool: never on a public deployment
+        raise HTTPException(status_code=404, detail="Not Found")
     if not billing_enabled():
         raise HTTPException(status_code=409, detail={"code": "billing_off"})
     if not 1 <= body.seconds <= 1_000_000:

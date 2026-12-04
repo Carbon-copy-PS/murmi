@@ -40,6 +40,7 @@ class ScenarioBase(sb.StripeBillingBase):
             "DAILY_AI_SPEND_ALERT_CHF": "100000",
             "DAILY_AI_SPEND_HARD_LIMIT_CHF": "100000",
             "OPS_ALERT_EMAIL": "",
+            "SIGNUPS_PER_IP_PER_DAY": "",  # .env may raise it; the scenarios need the default 5
         })
         env.start()
         self.addCleanup(env.stop)

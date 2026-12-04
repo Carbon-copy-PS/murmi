@@ -118,12 +118,26 @@ Partner enquiries arrive at `OPS_ALERT_EMAIL` from `POST /api/partner/contact` (
 
 ### Signing in
 
-`/admin` signs in with `ADMIN_EMAIL` and the admin password. A successful sign-in sets the `murmi_admin` cookie: httpOnly, `SameSite=Strict`, path `/api/admin`, `Secure` off localhost, valid 8 hours. Its key is derived from `HOST_AUTH_SECRET`, so changing that secret also signs the admin out.
+`/admin` signs in with `ADMIN_EMAIL` and the admin password. A successful sign-in sets the `murmi_admin` cookie: httpOnly, `SameSite=Strict`, path `/api/admin`, valid 8 hours, and `Secure` over https and on every public deployment (decided from `PUBLIC_BASE_URL` and the Stripe key, not from the request's `Host`). Its key is derived from `HOST_AUTH_SECRET`, so changing that secret also signs the admin out.
 
-- Wrong email or password gives the same 401; after 5 failures from one address within 15 minutes, sign-in answers 429 until the window passes. Failures are logged with the address, never the password.
+- Wrong email or password gives the same 401. After 5 failures from one address within 15 minutes, sign-in answers 429 until the window passes. Attempts are counted before the password check, so parallel requests cannot slip past the limit. IPv6 addresses count per /64. Failures are logged with the address, never the password.
+- Across all addresses, more than 50 failures in 15 minutes switches sign-in to a queue of one attempt every 3 seconds (attempts that would wait more than 30 seconds get 429). This slows a distributed attack without locking the admin out; `Authorization: Bearer $ADMIN_TOKEN` is never slowed and is the break-glass way in.
+- Wrong Bearer tokens are throttled per address in the same way (5 per 15 minutes).
 - "Sign out" revokes every admin cookie issued so far, in every browser (the logout time is stored as `admin_session_epoch` in `maintenance_markers`).
 - With the cookie, every state-changing call must also send `X-Murmi-Admin: 1`; the page does this.
 - The dashboard has Overview (accounts by plan and status, paying subscriptions, estimated MRR at list price with yearly ÷ 12 and the nonprofit discount, minutes used, trials, passes, sessions created, live rooms), Accounts (search, filters, detail with the Partner, invoice and mark-paid actions), Nonprofit applications and, off public deployments only, Tools (the debit test tool). Partner enquiries are only emailed to `OPS_ALERT_EMAIL`; they are not stored, so the dashboard does not list them.
+
+### Reverse proxy: client addresses and https
+
+The per-address limit only works if the backend sees the real client address. Uvicorn takes it from `X-Forwarded-For` when the request comes from a trusted proxy (`FORWARDED_ALLOW_IPS`, default `127.0.0.1`; the app never parses the header itself, since clients can forge it). In nginx:
+
+```
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+If the proxy is not on the same machine, start uvicorn with `--forwarded-allow-ips <proxy address>` (or set `FORWARDED_ALLOW_IPS`). Without this, every visitor shares the proxy's address, and five wrong passwords from anyone throttle sign-in for everyone (use the Bearer token meanwhile). The backend logs a warning once when admin sign-in arrives from a loopback address on a public deployment.
 
 ### Setting and rotating the password
 
@@ -133,11 +147,11 @@ In production, store a hash rather than the plaintext:
 cd backend && .venv/bin/python -c "import getpass; from app.accounts import hash_password; print(hash_password(getpass.getpass()))"
 ```
 
-Put the output in `ADMIN_PASSWORD_HASH` (it wins over `ADMIN_PASSWORD`) and restart. To rotate, set a new hash or password and restart: every outstanding admin cookie stops working at once, because the cookie signature covers the configured email and password. On a public deployment, startup refuses a plaintext `ADMIN_PASSWORD` shorter than 16 characters, a malformed hash, or a default `HOST_AUTH_SECRET` while admin sign-in is configured; locally these are warnings.
+Put the output in `ADMIN_PASSWORD_HASH` (it wins over `ADMIN_PASSWORD`) and restart. To rotate, set a new hash or password and restart: every outstanding admin cookie stops working at once, because the cookie signature covers the configured email and password. Generate the password (for example `python3 -c "import secrets; print(secrets.token_urlsafe(24))"`) rather than choosing one. On a public deployment, startup refuses a plaintext `ADMIN_PASSWORD` shorter than 16 characters, a malformed hash, a default `HOST_AUTH_SECRET` while admin sign-in is configured, and an `ADMIN_TOKEN` shorter than 32 characters; locally these are warnings.
 
 ### Scripts: `ADMIN_TOKEN`
 
-`ADMIN_TOKEN` is optional. When set, `Authorization: Bearer $ADMIN_TOKEN` works on every `/api/admin/*` route without the cookie or the `X-Murmi-Admin` header; a wrong value is 401. Leave it empty unless a script needs it.
+`ADMIN_TOKEN` is optional; on a public deployment it must be at least 32 characters (`openssl rand -hex 32`). When set, `Authorization: Bearer $ADMIN_TOKEN` works on every `/api/admin/*` route without the cookie or the `X-Murmi-Admin` header; a wrong value is 401. Leave it empty unless a script needs it.
 
 ## Admin API reference
 
@@ -153,11 +167,11 @@ Every call needs the admin cookie (plus `X-Murmi-Admin: 1` on POST) or `Authoriz
 - `POST /api/admin/invoice-subscription` `{hostId, plan, daysUntilDue, replaceExisting?}` (409 `existing_subscription` when an open subscription exists and `replaceExisting` is not true)
 - `POST /api/admin/invoice/{id}/mark-paid`
 - `POST /api/admin/partner` `{hostId, minutesPerMonth, byok, replaceExisting?}` (same 409 for an open non-Partner Stripe subscription)
-- `POST /api/admin/debit` `{hostId, seconds}` (manual QA only, see below)
+- `POST /api/admin/debit` `{hostId, seconds}` (manual QA only, see below; 404 on a public deployment)
 
 ## Manual QA: using up discussion time (`/api/admin/debit`)
 
-To test the usage meter, the 80 % banner, grace and the paused state without recording hours of audio, debit an organiser's discussion time directly. This is for local or sandbox QA only; never call it on production accounts.
+To test the usage meter, the 80 % banner, grace and the paused state without recording hours of audio, debit an organiser's discussion time directly. This is for local or sandbox QA only: on a public deployment the route answers 404 and the Tools tab is hidden.
 
 ```
 curl -s -X POST localhost:8000/api/admin/debit \

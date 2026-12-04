@@ -671,9 +671,10 @@ def _billing_config_problems() -> tuple[list[str], list[str]]:
 
 
 def _admin_safety_checks(*, warn: bool) -> None:
-    """Admin sign-in (ADMIN_EMAIL): on a public deployment refuse a password shorter than
-    16 characters, a malformed ADMIN_PASSWORD_HASH or a default HOST_AUTH_SECRET (the admin
-    cookie key derives from it). Locally these are warnings."""
+    """Admin settings: on a public deployment refuse an ADMIN_TOKEN shorter than 32
+    characters and, with ADMIN_EMAIL set, a password shorter than 16 characters, a malformed
+    ADMIN_PASSWORD_HASH or a default HOST_AUTH_SECRET (the admin cookie key derives from
+    it). Locally these are warnings."""
     problems = admin_auth.config_problems()
     if admin_auth.login_configured() and os.environ.get("HOST_AUTH_SECRET", "").strip() in _DEFAULT_AUTH_SECRETS:
         problems.append("HOST_AUTH_SECRET is empty or a default value (admin cookies can be forged)")
@@ -681,7 +682,7 @@ def _admin_safety_checks(*, warn: bool) -> None:
         return
     if is_public_deployment():
         raise RuntimeError(
-            "Refusing to start: admin sign-in is misconfigured: " + "; ".join(problems)
+            "Refusing to start: admin settings are unsafe: " + "; ".join(problems)
             + ". See docs/billing-runbook.md, 'Admin'."
         )
     if warn:
@@ -789,6 +790,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Murmi", lifespan=lifespan)
 app.include_router(billing_router)
 
+# Never add allow_credentials=True here: with allow_origins=["*"] it would let any site
+# make credentialed calls (the host and admin cookies rely on CORS refusing them).
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

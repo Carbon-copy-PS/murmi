@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import logging
 import os
 import time
@@ -28,7 +29,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .accounts import _secret, accounts, normalize_email, verify_password
 
@@ -40,6 +41,13 @@ ADMIN_COOKIE_MAX_AGE_SECONDS = 8 * 3600
 ADMIN_CSRF_HEADER = "x-murmi-admin"
 ADMIN_LOGIN_FAILURES_MAX = 5
 ADMIN_LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
+# Across all addresses: past this many failures in the window, sign-in is slowed to one
+# attempt per ADMIN_GLOBAL_SLOW_SECONDS (queued), never hard-locked. Bearer ADMIN_TOKEN
+# is not slowed, so it stays the break-glass way in.
+ADMIN_GLOBAL_FAILURES_MAX = 50
+ADMIN_GLOBAL_SLOW_SECONDS = 3.0
+ADMIN_GLOBAL_MAX_WAIT_SECONDS = 30.0
+ADMIN_TOKEN_MIN = 32
 ADMIN_PASSWORD_MIN = 16
 ADMIN_EPOCH_KEY = "admin_session_epoch"
 _PASSWORD_INPUT_MAX = 1024
@@ -88,10 +96,13 @@ def valid_password_hash(value: str) -> bool:
 
 
 def config_problems() -> list[str]:
-    """Problems with the admin sign-in settings (for startup_safety_checks)."""
-    if not _env("ADMIN_EMAIL"):
-        return []
+    """Problems with the admin settings (for startup_safety_checks)."""
     problems = []
+    token = admin_token()
+    if token and len(token) < ADMIN_TOKEN_MIN:
+        problems.append(f"ADMIN_TOKEN is shorter than {ADMIN_TOKEN_MIN} characters")
+    if not _env("ADMIN_EMAIL"):
+        return problems
     hashed = _password_hash_setting()
     if hashed:
         if not valid_password_hash(hashed):
@@ -131,7 +142,10 @@ class _State:
     def reset(self) -> None:
         self.epoch_ms = 0
         self.epoch_loaded = False
-        self.failures: dict[str, list[float]] = {}
+        self.failures: dict[str, list[float]] = {}  # throttle key -> failure times
+        self.global_failures: list[float] = []
+        self.next_slow_slot = 0.0
+        self.loopback_warned = False
         self.clock = time.time
 
 
@@ -153,7 +167,7 @@ def cookie_valid(value: Optional[str], now_ms: Optional[int] = None) -> bool:
     if not value or not login_configured() or value.count(".") != 2:
         return False
     version, issued_s, sig = value.split(".")
-    if version != "v1" or not issued_s.isdigit():
+    if version != "v1" or not (issued_s.isascii() and issued_s.isdigit() and len(issued_s) <= 16):
         return False
     issued = int(issued_s)
     if not hmac.compare_digest(_sign(issued), sig):
@@ -197,9 +211,12 @@ async def revoke_all_sessions() -> None:
             _log.error("Could not persist the admin session epoch: %s", exc)
 
 
-def _is_local_request(request: Request) -> bool:
-    host = (request.url.hostname or "").strip().lower().strip("[]")
-    return host in _LOCAL_HOSTNAMES or host.endswith(".localhost")
+def _cookie_secure(request: Request) -> bool:
+    """Secure over https, and always on a public deployment (decided from configuration,
+    not from the Host header, which a reverse proxy may rewrite to 127.0.0.1)."""
+    from .main import is_public_deployment  # late import: main imports this module
+
+    return request.url.scheme == "https" or is_public_deployment()
 
 
 def set_admin_cookie(response: Response, request: Request) -> None:
@@ -208,7 +225,7 @@ def set_admin_cookie(response: Response, request: Request) -> None:
         make_cookie(),
         httponly=True,
         samesite="strict",
-        secure=not _is_local_request(request),
+        secure=_cookie_secure(request),
         path=ADMIN_COOKIE_PATH,
         max_age=ADMIN_COOKIE_MAX_AGE_SECONDS,
     )
@@ -220,27 +237,43 @@ def clear_admin_cookie(response: Response, request: Request) -> None:
         path=ADMIN_COOKIE_PATH,
         httponly=True,
         samesite="strict",
-        secure=not _is_local_request(request),
+        secure=_cookie_secure(request),
     )
 
 
 # --- Checks -------------------------------------------------------------------
 
-def _bearer_ok(request: Request) -> bool:
-    expected = admin_token()
-    if not expected:
-        return False
+def _bearer_supplied(request: Request) -> Optional[str]:
     header = request.headers.get("authorization") or ""
     scheme, _, supplied = header.partition(" ")
-    return scheme.lower() == "bearer" and hmac.compare_digest(
-        hashlib.sha256(supplied.strip().encode("utf-8")).digest(),
+    return supplied.strip() if scheme.lower() == "bearer" else None
+
+
+def _bearer_check(request: Request) -> bool:
+    """True for the right ADMIN_TOKEN. A wrong one counts as a failure for the caller's
+    address (per-address limit only: the global slowdown never applies to Bearer)."""
+    expected = admin_token()
+    supplied = _bearer_supplied(request)
+    if not expected or supplied is None:
+        return False
+    key = throttle_key(_client_ip(request))
+    now = state.clock()
+    if len(_recent_failures(key, now)) >= ADMIN_LOGIN_FAILURES_MAX:
+        _log.warning("Admin Bearer throttled for %s", key)
+        raise HTTPException(status_code=429, detail={"code": "too_many_attempts"})
+    ok = hmac.compare_digest(
+        hashlib.sha256(supplied.encode("utf-8")).digest(),
         hashlib.sha256(expected.encode("utf-8")).digest(),
     )
+    if not ok:
+        _note_failure(key, now, global_count=False)
+        _log.warning("Admin Bearer token refused from %s", key)
+    return ok
 
 
 async def admin_identity(request: Request) -> Optional[dict]:
     """{'via': 'token'|'cookie', 'email': ...} for an authenticated admin, else None."""
-    if _bearer_ok(request):
+    if _bearer_check(request):
         return {"via": "token", "email": None}
     await ensure_epoch_loaded()
     if cookie_valid(request.cookies.get(ADMIN_COOKIE_NAME)):
@@ -261,19 +294,70 @@ async def require_admin(request: Request) -> dict:
 
 
 def _client_ip(request: Request) -> str:
+    # Uvicorn's ProxyHeadersMiddleware already resolves X-Forwarded-For from trusted
+    # proxies (FORWARDED_ALLOW_IPS); never parse the header here (it is spoofable).
     return request.client.host if request.client else "unknown"
 
 
-def _recent_failures(ip: str, now: float) -> list[float]:
+def throttle_key(ip: str) -> str:
+    """IPv4 per address; IPv6 per /64 (one host usually owns a whole /64)."""
+    try:
+        address = ipaddress.ip_address((ip or "").strip("[]"))
+    except ValueError:
+        return ip or "unknown"
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.IPv6Network((address, 64), strict=False))
+    return str(address)
+
+
+def _recent_failures(key: str, now: float) -> list[float]:
     cutoff = now - ADMIN_LOGIN_FAILURE_WINDOW_SECONDS
     if len(state.failures) > 10_000:
         state.failures = {k: v for k, v in state.failures.items() if any(t > cutoff for t in v)}
-    recent = [t for t in state.failures.get(ip, []) if t > cutoff]
+    recent = [t for t in state.failures.get(key, []) if t > cutoff]
     if recent:
-        state.failures[ip] = recent
+        state.failures[key] = recent
     else:
-        state.failures.pop(ip, None)
+        state.failures.pop(key, None)
     return recent
+
+
+def _recent_global_failures(now: float) -> int:
+    cutoff = now - ADMIN_LOGIN_FAILURE_WINDOW_SECONDS
+    state.global_failures = [t for t in state.global_failures if t > cutoff]
+    return len(state.global_failures)
+
+
+def _note_failure(key: str, now: float, *, global_count: bool = True) -> None:
+    state.failures.setdefault(key, []).append(now)
+    if global_count:
+        state.global_failures.append(now)
+
+
+def _forget_failure(key: str, now: float) -> None:
+    """Undo one reserved attempt (it succeeded)."""
+    for bucket in (state.failures.get(key), state.global_failures):
+        if bucket and now in bucket:
+            bucket.remove(now)
+
+
+def _warn_if_loopback(ip: str) -> None:
+    """On a public deployment, sign-in from loopback means the proxy does not forward
+    the client address: every visitor then shares one throttle bucket."""
+    if state.loopback_warned:
+        return
+    try:
+        loopback = ipaddress.ip_address(ip).is_loopback
+    except ValueError:
+        return
+    from .main import is_public_deployment
+
+    if loopback and is_public_deployment():
+        state.loopback_warned = True
+        _log.warning("Admin sign-in arrives from %s on a public deployment: the reverse proxy is "
+                     "probably not sending X-Forwarded-For (see docs/billing-runbook.md, 'Admin')", ip)
 
 
 def _check_password(supplied: str) -> bool:
@@ -290,7 +374,8 @@ def _check_password(supplied: str) -> bool:
 
 async def check_login(email: str, password: str) -> bool:
     email_ok = hmac.compare_digest(
-        normalize_email(email).encode("utf-8"), admin_email().encode("utf-8")
+        hashlib.sha256(normalize_email(email).encode("utf-8")).digest(),
+        hashlib.sha256(admin_email().encode("utf-8")).digest(),
     )
     # Always check the password too, so a wrong email takes as long as a wrong password.
     password_ok = await asyncio.to_thread(_check_password, password or "")
@@ -300,8 +385,8 @@ async def check_login(email: str, password: str) -> bool:
 # --- Routes -------------------------------------------------------------------
 
 class AdminLoginRequest(BaseModel):
-    email: str = ""
-    password: str = ""
+    email: str = Field("", max_length=320)
+    password: str = Field("", max_length=_PASSWORD_INPUT_MAX)
 
 
 auth_router = APIRouter(prefix="/api/admin")
@@ -324,18 +409,34 @@ async def admin_login(body: AdminLoginRequest, request: Request, response: Respo
     if not login_configured():
         raise HTTPException(status_code=401, detail={"code": "admin_unauthorized"})
     ip = _client_ip(request)
+    key = throttle_key(ip)
+    _warn_if_loopback(ip)
     now = state.clock()
-    if len(_recent_failures(ip, now)) >= ADMIN_LOGIN_FAILURES_MAX:
-        _log.warning("Admin sign-in throttled for %s", ip)
+    if len(_recent_failures(key, now)) >= ADMIN_LOGIN_FAILURES_MAX:
+        _log.warning("Admin sign-in throttled for %s", key)
         raise HTTPException(status_code=429, detail={"code": "too_many_attempts"})
+    delay = 0.0
+    if _recent_global_failures(now) >= ADMIN_GLOBAL_FAILURES_MAX:
+        # Under a distributed attack: queue attempts one per ADMIN_GLOBAL_SLOW_SECONDS.
+        slot = max(now, state.next_slow_slot)
+        delay = slot - now
+        if delay > ADMIN_GLOBAL_MAX_WAIT_SECONDS:
+            _log.warning("Admin sign-in queue full; refused %s", key)
+            raise HTTPException(status_code=429, detail={"code": "too_many_attempts"})
+        state.next_slow_slot = slot + ADMIN_GLOBAL_SLOW_SECONDS
+    # Count the attempt before any await, so concurrent requests cannot all pass the
+    # check above before one of them records its failure. Undone on success.
+    _note_failure(key, now)
+    if delay > 0:
+        await asyncio.sleep(delay)
     if not await check_login(body.email, body.password):
-        state.failures.setdefault(ip, []).append(now)
-        _log.warning("Admin sign-in failed from %s", ip)
+        _log.warning("Admin sign-in failed from %s", key)
         raise HTTPException(status_code=401, detail={"code": "admin_unauthorized"})
-    state.failures.pop(ip, None)
+    _forget_failure(key, now)
+    state.failures.pop(key, None)
     await ensure_epoch_loaded()
     set_admin_cookie(response, request)
-    _log.info("Admin signed in from %s", ip)
+    _log.info("Admin signed in from %s", key)
     return {"email": admin_email(), "devTools": _dev_tools_enabled()}
 
 

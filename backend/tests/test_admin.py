@@ -5,9 +5,13 @@ import os
 
 os.environ["POSTGRES_HOST"] = ""
 
+import asyncio
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
+
+import httpx
 
 from fastapi.testclient import TestClient
 
@@ -42,7 +46,11 @@ class AdminBase(StripeBillingBase):
         self.addCleanup(env.stop)
         admin_auth.reset_state()
         self.addCleanup(admin_auth.reset_state)
-        # A local host name, so the cookie is not Secure and httpx sends it over http.
+        # A local deployment over http: the cookie is not Secure, so httpx sends it.
+        # (StripeBillingBase's PUBLIC_BASE_URL is a public https host.)
+        self.public = mock.patch("backend.app.main.is_public_deployment", return_value=False)
+        self.public_mock = self.public.start()
+        self.addCleanup(self.public.stop)
         self.admin = TestClient(app, base_url="http://localhost")
 
     def login(self, email=EMAIL, password=PASSWORD, client=None):
@@ -208,6 +216,120 @@ class AdminLoginTests(AdminBase):
             self.assertEqual(self.login().status_code, 404)
 
 
+class AdminSecurityReviewTests(AdminBase):
+    """Fixes from the security review: throttle race, global slowdown, IPv6 keys, Bearer
+    throttle, Secure decided by configuration, debit off in production, malformed input."""
+
+    def _gather_logins(self, count, password="wrong", client_ip="203.0.113.7"):
+        async def run():
+            transport = httpx.ASGITransport(app=app, client=(client_ip, 4321))
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+                return await asyncio.gather(*(
+                    client.post("/api/admin/login", json={"email": EMAIL, "password": password})
+                    for _ in range(count)
+                ))
+        return [r.status_code for r in asyncio.run(run())]
+
+    def test_concurrent_bad_logins_hit_the_throttle(self):
+        for hashed in (False, True):
+            admin_auth.reset_state()
+            env = {"ADMIN_PASSWORD_HASH": hash_password(PASSWORD)} if hashed else {}
+            with mock.patch.dict(os.environ, env):
+                codes = self._gather_logins(20)
+            self.assertEqual(codes.count(401), admin_auth.ADMIN_LOGIN_FAILURES_MAX, (hashed, codes))
+            self.assertEqual(codes.count(429), 20 - admin_auth.ADMIN_LOGIN_FAILURES_MAX, (hashed, codes))
+            # Still locked for the right password from that address.
+            self.assertEqual(self._gather_logins(1, password=PASSWORD), [429])
+
+    def test_ipv6_addresses_share_a_slash_64(self):
+        key = admin_auth.throttle_key
+        self.assertEqual(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff:ffff:ffff:ffff"))
+        self.assertNotEqual(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"))
+        self.assertEqual(key("2001:db8:1:2::1"), "2001:db8:1:2::/64")
+        self.assertEqual(key("203.0.113.7"), "203.0.113.7")
+        self.assertEqual(key("::ffff:203.0.113.7"), "203.0.113.7")
+        self.assertEqual(key("testclient"), "testclient")
+        codes = []
+        for suffix in range(6):  # rotating inside one /64 does not escape the limit
+            codes += self._gather_logins(1, client_ip=f"2001:db8:1:2::{suffix + 1}")
+        self.assertEqual(codes, [401] * 5 + [429])
+
+    def test_global_failure_cap_slows_but_never_locks_out(self):
+        with mock.patch.multiple(admin_auth, ADMIN_GLOBAL_FAILURES_MAX=3, ADMIN_GLOBAL_SLOW_SECONDS=0.25,
+                                 ADMIN_GLOBAL_MAX_WAIT_SECONDS=0.6):
+            for i in range(3):
+                self.assertEqual(self._gather_logins(1, client_ip=f"198.51.100.{i + 1}"), [401])
+            # A fresh address with the right password still gets in, only slower.
+            started = time.monotonic()
+            codes = self._gather_logins(1, password=PASSWORD, client_ip="198.51.100.50")
+            self.assertEqual(codes, [200])
+            # Queue several at once: some wait, those past the maximum wait get 429.
+            admin_auth.state.next_slow_slot = 0.0
+            codes = []
+
+            async def burst():
+                async def one(i):
+                    transport = httpx.ASGITransport(app=app, client=(f"192.0.2.{i + 1}", 1))
+                    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as c:
+                        return (await c.post("/api/admin/login", json={"email": EMAIL, "password": "x"})).status_code
+                return await asyncio.gather(*(one(i) for i in range(6)))
+            started = time.monotonic()
+            codes = asyncio.run(burst())
+            self.assertIn(429, codes)
+            self.assertIn(401, codes)
+            self.assertGreaterEqual(time.monotonic() - started, 0.2)
+            # Bearer (break-glass) is never slowed by the global cap.
+            with mock.patch.dict(os.environ, {"ADMIN_TOKEN": "b" * 40}):
+                started = time.monotonic()
+                r = self.client.get("/api/admin/me", headers={"Authorization": "Bearer " + "b" * 40})
+                self.assertEqual(r.status_code, 200)
+                self.assertLess(time.monotonic() - started, 0.2)
+
+    def test_bearer_failures_are_throttled_per_address(self):
+        token = "t" * 40
+        with mock.patch.dict(os.environ, {"ADMIN_TOKEN": token}):
+            for _ in range(5):
+                r = self.client.get("/api/admin/overview", headers={"Authorization": "Bearer nope"})
+                self.assertEqual(r.status_code, 401)
+            r = self.client.get("/api/admin/overview", headers={"Authorization": f"Bearer {token}"})
+            self.assertEqual(r.status_code, 429)
+            admin_auth.state.failures.clear()
+            r = self.client.get("/api/admin/overview", headers={"Authorization": f"Bearer {token}"})
+            self.assertEqual(r.status_code, 200)
+
+    def test_cookie_secure_follows_deployment_not_host_header(self):
+        self.public_mock.return_value = True
+        behind_proxy = TestClient(app, base_url="http://127.0.0.1:8000")  # proxy rewrote Host
+        r = self.login(client=behind_proxy)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Secure", r.headers["set-cookie"])
+        self.public_mock.return_value = False
+        r = self.login(client=TestClient(app, base_url="http://murmi.example"))
+        self.assertNotIn("Secure", r.headers["set-cookie"])
+        r = self.login(client=TestClient(app, base_url="https://127.0.0.1"))
+        self.assertIn("Secure", r.headers["set-cookie"])
+
+    def test_debit_is_404_on_a_public_deployment(self):
+        self.login()
+        host_id = self.signup()
+        self.public_mock.return_value = True
+        r = self.admin.post("/api/admin/debit", json={"hostId": host_id, "seconds": 60}, headers=CSRF)
+        self.assertEqual(r.status_code, 404)
+        self.assertFalse(self.admin.get("/api/admin/me").json()["devTools"])
+        self.public_mock.return_value = False
+        r = self.admin.post("/api/admin/debit", json={"hostId": host_id, "seconds": 60}, headers=CSRF)
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def test_malformed_input_is_refused_cleanly(self):
+        for value in ("v1.\u00b2.x", "v1.99999999999999999999.x", "v1..x", "v2.1.x"):
+            client = TestClient(app, base_url="http://localhost")
+            client.cookies.set("murmi_admin", value, domain="localhost", path="/api/admin")
+            self.assertEqual(client.get("/api/admin/me").status_code, 401, value)
+        self.assertFalse(admin_auth.cookie_valid("v1.\u00b2.x"))
+        r = self.login(password="p" * 1025)
+        self.assertEqual(r.status_code, 422)
+
+
 class AdminDashboardTests(AdminBase):
     def setUp(self):
         super().setUp()
@@ -328,7 +450,8 @@ class AdminDashboardTests(AdminBase):
 class AdminStartupCheckTests(unittest.TestCase):
     PUBLIC = {"BILLING_MODE": "off", "STRIPE_SECRET_KEY": "", "WEB_CONCURRENCY": "",
               "PUBLIC_BASE_URL": "https://murmi.example", "HOST_AUTH_SECRET": "a-long-random-host-secret",
-              "ADMIN_EMAIL": "admin@murmi.example", "ADMIN_PASSWORD": "x" * 32, "ADMIN_PASSWORD_HASH": ""}
+              "ADMIN_EMAIL": "admin@murmi.example", "ADMIN_PASSWORD": "x" * 32, "ADMIN_PASSWORD_HASH": "",
+              "ADMIN_TOKEN": ""}
 
     def test_short_password_refused_on_public_deployment(self):
         with mock.patch.dict(os.environ, self.PUBLIC):
@@ -355,6 +478,20 @@ class AdminStartupCheckTests(unittest.TestCase):
             output = " ".join(str(c.args) for c in printed.call_args_list)
             self.assertIn("ADMIN_PASSWORD is shorter than 16", output)
             self.assertNotIn("short-password", output)
+
+    def test_short_admin_token_refused_on_public_deployment(self):
+        with mock.patch.dict(os.environ, {**self.PUBLIC, "ADMIN_EMAIL": "", "ADMIN_TOKEN": "short-token"}):
+            with self.assertRaises(RuntimeError) as raised:
+                startup_safety_checks(db_enabled=False)
+            self.assertIn("ADMIN_TOKEN is shorter than 32", str(raised.exception))
+            self.assertNotIn("short-token", str(raised.exception))
+        with mock.patch.dict(os.environ, {**self.PUBLIC, "ADMIN_TOKEN": "t" * 32}):
+            startup_safety_checks(db_enabled=False)
+        with mock.patch.dict(os.environ, {**self.PUBLIC, "PUBLIC_BASE_URL": "http://localhost:5173",
+                                          "ADMIN_TOKEN": "short-token"}):
+            with mock.patch("builtins.print") as printed:
+                startup_safety_checks(db_enabled=False)
+            self.assertIn("ADMIN_TOKEN is shorter than 32", " ".join(str(c.args) for c in printed.call_args_list))
 
     def test_no_admin_email_means_no_admin_checks(self):
         with mock.patch.dict(os.environ, {**self.PUBLIC, "ADMIN_EMAIL": "", "ADMIN_PASSWORD": "x"}):
