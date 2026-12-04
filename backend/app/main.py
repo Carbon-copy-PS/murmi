@@ -44,7 +44,7 @@ from .entitlements import (
 from .metering import DebitResult, SynthesisRateLimiter, ledger, synthesis_limiter
 from .plans import PUBLIC_PLAN_ORDER, event_pass_public, get_plan, pcm16_seconds, plan_public
 from .routes_billing import cookie_host_id, router as billing_router
-from . import billing
+from . import admin_auth, billing
 
 load_dotenv()
 
@@ -670,6 +670,24 @@ def _billing_config_problems() -> tuple[list[str], list[str]]:
     return waivable, hard
 
 
+def _admin_safety_checks(*, warn: bool) -> None:
+    """Admin sign-in (ADMIN_EMAIL): on a public deployment refuse a password shorter than
+    16 characters, a malformed ADMIN_PASSWORD_HASH or a default HOST_AUTH_SECRET (the admin
+    cookie key derives from it). Locally these are warnings."""
+    problems = admin_auth.config_problems()
+    if admin_auth.login_configured() and os.environ.get("HOST_AUTH_SECRET", "").strip() in _DEFAULT_AUTH_SECRETS:
+        problems.append("HOST_AUTH_SECRET is empty or a default value (admin cookies can be forged)")
+    if not problems:
+        return
+    if is_public_deployment():
+        raise RuntimeError(
+            "Refusing to start: admin sign-in is misconfigured: " + "; ".join(problems)
+            + ". See docs/billing-runbook.md, 'Admin'."
+        )
+    if warn:
+        print("".join(f"WARNING: {problem} (allowed for local development only)\n" for problem in problems), end="")
+
+
 def startup_safety_checks(db_enabled: bool, *, warn: bool = True) -> None:
     """Refuse to start in configurations that would be unsafe or lose billing state.
 
@@ -690,6 +708,7 @@ def startup_safety_checks(db_enabled: bool, *, warn: bool = True) -> None:
             )
     if billing_enabled() and not db_enabled:
         raise RuntimeError("BILLING_MODE=on requires Postgres")
+    _admin_safety_checks(warn=warn)
     secret = os.environ.get("HOST_AUTH_SECRET", "").strip()
     public_url = os.environ.get("PUBLIC_BASE_URL", "").strip().lower()
     if not billing_enabled():

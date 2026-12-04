@@ -1744,3 +1744,60 @@ class Database:
 
     async def unarchive_session(self, session_id: str) -> None:
         await self._set_archived(session_id, False)
+
+    # --- admin dashboard (read-only aggregates) ---
+
+    async def get_marker_time(self, key: str) -> Optional[datetime]:
+        if not self.enabled:
+            return None
+        async with self._sessionmaker() as db:
+            return (await db.execute(
+                select(MaintenanceMarkerRow.applied_at).where(MaintenanceMarkerRow.key == key)
+            )).scalar_one_or_none()
+
+    async def set_marker_time(self, key: str, at: datetime) -> None:
+        if not self.enabled:
+            return
+        async with self._sessionmaker() as db:
+            await db.execute(
+                pg_insert(MaintenanceMarkerRow)
+                .values(key=key, applied_at=at)
+                .on_conflict_do_update(index_elements=["key"], set_={"applied_at": at})
+            )
+            await db.commit()
+
+    async def count_sessions_created_since(self, since: list[datetime]) -> list[int]:
+        """Sessions created after each cut-off (one query)."""
+        if not self.enabled or not since:
+            return []
+        columns = [
+            func.count().filter(SessionRow.created_at >= cut) for cut in since
+        ]
+        async with self._sessionmaker() as db:
+            row = (await db.execute(select(*columns).select_from(SessionRow))).one()
+        return [int(value or 0) for value in row]
+
+    async def usage_summary_for_host(self, host_id: str, since: datetime) -> dict:
+        """Billed seconds and event counts by source since `since`, plus the last event time."""
+        if not self.enabled or not host_id:
+            return {}
+        async with self._sessionmaker() as db:
+            rows = (await db.execute(
+                select(
+                    UsageEventRow.source,
+                    func.count(),
+                    func.coalesce(func.sum(UsageEventRow.seconds_billed), 0.0),
+                )
+                .where(UsageEventRow.host_id == host_id, UsageEventRow.created_at >= since)
+                .group_by(UsageEventRow.source)
+            )).all()
+            last = (await db.execute(
+                select(func.max(UsageEventRow.created_at)).where(UsageEventRow.host_id == host_id)
+            )).scalar_one_or_none()
+        return {
+            "bySource": {
+                (row[0] or "unknown"): {"events": int(row[1] or 0), "secondsBilled": float(row[2] or 0.0)}
+                for row in rows
+            },
+            "lastEventAt": last.isoformat() if last else None,
+        }

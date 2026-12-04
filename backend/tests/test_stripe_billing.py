@@ -212,6 +212,10 @@ class StripeBillingBase(unittest.TestCase):
             "PUBLIC_BASE_URL": BASE,
             "PRICES_INCLUDE_VAT": "false",
             "ANNUAL_BILLING_ENABLED": "false",
+            # Admin sign-in stays off unless a test turns it on (.env may configure it).
+            "ADMIN_EMAIL": "",
+            "ADMIN_PASSWORD": "",
+            "ADMIN_PASSWORD_HASH": "",
         })
         env.start()
         self.addCleanup(env.stop)

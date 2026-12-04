@@ -1,0 +1,365 @@
+"""Admin sign-in (email + password, signed cookie, CSRF header, throttle, revocation),
+the Bearer ADMIN_TOKEN fallback, and the read-only dashboard endpoints."""
+
+import os
+
+os.environ["POSTGRES_HOST"] = ""
+
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+from fastapi.testclient import TestClient
+
+from backend.app import admin_auth, billing
+from backend.app.accounts import EventPass, accounts, hash_password
+from backend.app.main import app, startup_safety_checks
+from backend.tests.test_stripe_billing import StripeBillingBase
+
+EMAIL = "Admin@Murmi.test"
+PASSWORD = "test-admin-password-0123456789"
+CSRF = {"X-Murmi-Admin": "1"}
+SECRET_KEYS = ("password", "hash", "token", "secret")
+
+
+def _walk_keys(value, path=""):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield f"{path}.{key}", key
+            yield from _walk_keys(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _walk_keys(item, f"{path}[{index}]")
+
+
+class AdminBase(StripeBillingBase):
+    env = {"ADMIN_EMAIL": EMAIL, "ADMIN_PASSWORD": PASSWORD, "ADMIN_TOKEN": "", "ADMIN_PASSWORD_HASH": ""}
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, self.env)
+        env.start()
+        self.addCleanup(env.stop)
+        admin_auth.reset_state()
+        self.addCleanup(admin_auth.reset_state)
+        # A local host name, so the cookie is not Secure and httpx sends it over http.
+        self.admin = TestClient(app, base_url="http://localhost")
+
+    def login(self, email=EMAIL, password=PASSWORD, client=None):
+        return (client or self.admin).post("/api/admin/login", json={"email": email, "password": password})
+
+    def assert_no_secrets(self, payload):
+        for path, key in _walk_keys(payload):
+            self.assertFalse(any(word in key.lower() for word in SECRET_KEYS), path)
+        text = str(payload)
+        for host in accounts.hosts.values():
+            self.assertNotIn(host.password_hash, text)
+        self.assertNotIn(PASSWORD, text)
+
+
+class AdminLoginTests(AdminBase):
+    def test_login_sets_strict_httponly_cookie_and_me_works(self):
+        self.assertEqual(self.admin.get("/api/admin/me").status_code, 401)
+        r = self.login(email="  admin@MURMI.test ")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["email"], "admin@murmi.test")
+        cookie = r.headers["set-cookie"]
+        self.assertIn("murmi_admin=", cookie)
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=strict", cookie)
+        self.assertIn("Path=/api/admin", cookie)
+        self.assertIn("Max-Age=28800", cookie)
+        self.assertNotIn("Secure", cookie)
+        me = self.admin.get("/api/admin/me")
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.json()["email"], "admin@murmi.test")
+        self.assertEqual(me.json()["via"], "cookie")
+        self.assertIn("devTools", me.json())
+
+    def test_cookie_is_secure_off_localhost(self):
+        r = self.login(client=TestClient(app, base_url="https://admin.murmi.example"))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Secure", r.headers["set-cookie"])
+
+    def test_failures_are_generic_and_never_log_the_password(self):
+        with self.assertLogs("backend.app.admin_auth", level="WARNING") as logs:
+            wrong_password = self.login(password="nope-" + PASSWORD)
+            wrong_email = self.login(email="someone@murmi.test")
+            empty = self.login(email="", password="")
+        for r in (wrong_password, wrong_email, empty):
+            self.assertEqual(r.status_code, 401)
+            self.assertEqual(r.json(), {"detail": {"code": "admin_unauthorized"}})
+            self.assertNotIn("set-cookie", r.headers)
+        joined = "\n".join(logs.output)
+        self.assertIn("Admin sign-in failed", joined)
+        self.assertNotIn(PASSWORD, joined)
+        self.assertNotIn("nope-", joined)
+
+    def test_throttle_after_five_failures_per_ip(self):
+        for _ in range(5):
+            self.assertEqual(self.login(password="wrong").status_code, 401)
+        r = self.login()  # even the right password is refused while throttled
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(r.json()["detail"]["code"], "too_many_attempts")
+        # The window slides: 15 minutes later the right password works again.
+        real = admin_auth.state.clock
+        admin_auth.state.clock = lambda: real() + 15 * 60 + 1
+        self.assertEqual(self.login().status_code, 200)
+
+    def test_success_clears_earlier_failures(self):
+        for _ in range(4):
+            self.login(password="wrong")
+        self.assertEqual(self.login().status_code, 200)
+        for _ in range(4):
+            self.assertEqual(self.login(password="wrong").status_code, 401)
+        self.assertEqual(self.login().status_code, 200)
+
+    def test_cookie_grants_admin_routes_and_post_needs_csrf_header(self):
+        self.login()
+        self.assertEqual(self.admin.get("/api/admin/nonprofit").status_code, 200)
+        self.assertEqual(self.admin.get("/api/admin/overview").status_code, 200)
+        body = {"approve": True, "note": ""}
+        r = self.admin.post("/api/admin/nonprofit/missing/decision", json=body)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["detail"]["code"], "admin_csrf")
+        r = self.admin.post("/api/admin/nonprofit/missing/decision", json=body,
+                            headers={"X-Murmi-Admin": "yes"})
+        self.assertEqual(r.status_code, 403)
+        r = self.admin.post("/api/admin/nonprofit/missing/decision", json=body, headers=CSRF)
+        self.assertEqual(r.status_code, 404)  # past the admin check
+        self.assertEqual(r.json()["detail"]["code"], "not_found")
+
+    def test_logout_revokes_outstanding_cookies(self):
+        self.login()
+        old = self.admin.cookies.get("murmi_admin")
+        other = TestClient(app, base_url="http://localhost")
+        self.login(client=other)
+        self.assertEqual(self.admin.post("/api/admin/logout").status_code, 403)  # CSRF header
+        r = self.admin.post("/api/admin/logout", headers=CSRF)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("murmi_admin=", r.headers["set-cookie"])
+        self.assertEqual(self.admin.get("/api/admin/me").status_code, 401)
+        # The old cookie replayed, and a second browser's cookie, are both dead now.
+        replay = TestClient(app, base_url="http://localhost")
+        replay.cookies.set("murmi_admin", old, domain="localhost", path="/api/admin")
+        self.assertEqual(replay.get("/api/admin/me").status_code, 401)
+        self.assertEqual(other.get("/api/admin/me").status_code, 401)
+        # Signing in again works straight away.
+        self.assertEqual(self.login().status_code, 200)
+        self.assertEqual(self.admin.get("/api/admin/me").status_code, 200)
+
+    def test_changed_password_or_email_invalidates_cookies(self):
+        self.login()
+        self.assertEqual(self.admin.get("/api/admin/me").status_code, 200)
+        with mock.patch.dict(os.environ, {"ADMIN_PASSWORD": PASSWORD + "-rotated"}):
+            self.assertEqual(self.admin.get("/api/admin/me").status_code, 401)
+        self.assertEqual(self.admin.get("/api/admin/me").status_code, 200)
+        with mock.patch.dict(os.environ, {"ADMIN_EMAIL": "ops@murmi.test"}):
+            self.assertEqual(self.admin.get("/api/admin/me").status_code, 401)
+
+    def test_expired_and_forged_cookies_are_refused(self):
+        stale = admin_auth.make_cookie(admin_auth._now_ms() - 8 * 3600 * 1000 - 1000)
+        self.assertFalse(admin_auth.cookie_valid(stale))
+        good = admin_auth.make_cookie()
+        self.assertTrue(admin_auth.cookie_valid(good))
+        self.assertFalse(admin_auth.cookie_valid(good[:-1] + ("0" if good[-1] != "0" else "1")))
+        with mock.patch.dict(os.environ, {"HOST_AUTH_SECRET": "another-secret-value-entirely"}):
+            self.assertFalse(admin_auth.cookie_valid(good))
+        # A host (organiser) cookie is not an admin cookie.
+        host_cookie = accounts.cookie_for("h1")
+        self.assertFalse(admin_auth.cookie_valid(host_cookie))
+
+    def test_password_hash_is_preferred_over_plaintext(self):
+        other = "hashed-admin-password-abcdef"
+        with mock.patch.dict(os.environ, {"ADMIN_PASSWORD_HASH": hash_password(other)}):
+            self.assertEqual(self.login().status_code, 401)  # plaintext ignored
+            self.assertEqual(self.login(password=other).status_code, 200)
+            self.assertEqual(self.admin.get("/api/admin/me").status_code, 200)
+
+    def test_bearer_admin_token_still_works_when_set(self):
+        self.assertEqual(self.client.get("/api/admin/nonprofit",
+                                         headers={"Authorization": "Bearer "}).status_code, 401)
+        with mock.patch.dict(os.environ, {"ADMIN_TOKEN": "admin-secret"}):
+            r = self.client.post("/api/admin/nonprofit/missing/decision", json={"approve": True},
+                                 headers={"Authorization": "Bearer admin-secret"})
+            self.assertEqual(r.status_code, 404)  # no CSRF header needed for Bearer
+            me = self.client.get("/api/admin/me", headers={"Authorization": "Bearer admin-secret"})
+            self.assertEqual(me.json()["via"], "token")
+            self.assertEqual(self.client.get("/api/admin/overview",
+                                             headers={"Authorization": "Bearer wrong"}).status_code, 401)
+
+    def test_token_only_configuration_has_no_login(self):
+        with mock.patch.dict(os.environ, {"ADMIN_EMAIL": "", "ADMIN_TOKEN": "admin-secret"}):
+            self.assertEqual(self.login().status_code, 401)
+            self.assertEqual(self.client.get("/api/admin/overview",
+                                             headers={"Authorization": "Bearer admin-secret"}).status_code, 200)
+
+    def test_everything_404_when_nothing_is_configured(self):
+        with mock.patch.dict(os.environ, {"ADMIN_EMAIL": "", "ADMIN_PASSWORD": "", "ADMIN_TOKEN": ""}):
+            for method, path in (("post", "/api/admin/login"), ("post", "/api/admin/logout"),
+                                 ("get", "/api/admin/me"), ("get", "/api/admin/overview"),
+                                 ("get", "/api/admin/accounts"), ("get", "/api/admin/accounts/x"),
+                                 ("get", "/api/admin/nonprofit"), ("post", "/api/admin/debit")):
+                kwargs = {"json": {"email": EMAIL, "password": PASSWORD}} if method == "post" else {}
+                r = getattr(self.admin, method)(path, **kwargs)
+                self.assertEqual(r.status_code, 404, path)
+        # An email without any password is not a usable configuration either.
+        with mock.patch.dict(os.environ, {"ADMIN_PASSWORD": "", "ADMIN_TOKEN": ""}):
+            self.assertEqual(self.login().status_code, 404)
+
+
+class AdminDashboardTests(AdminBase):
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.login().status_code, 200)
+
+    def seed(self):
+        paying = self.signup("payer@example.com")
+        self.subscribe("community")
+        trial = self.signup("trial@example.com", client=TestClient(app))
+        unverified = self.signup("new@example.com", verify=False, client=TestClient(app))
+        now = datetime.now(timezone.utc)
+        accounts.passes[trial] = [EventPass(
+            id="pass_1", host_id=trial, stripe_payment_intent_id="pi_1",
+            purchased_at=now, expires_at=now + timedelta(days=30), seconds_total=180 * 60,
+        )]
+        accounts.subscription(paying).seconds_used = 600
+        return paying, trial, unverified
+
+    def test_overview_counts_and_shape(self):
+        paying, trial, _ = self.seed()
+        r = self.admin.get("/api/admin/overview")
+        self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        self.assertEqual(data["accounts"]["total"], 3)
+        self.assertEqual(data["accounts"]["verified"], 2)
+        self.assertEqual(data["accounts"]["byPlan"]["community"], 1)
+        self.assertEqual(data["accounts"]["byPlan"]["free"], 2)
+        self.assertEqual(data["accounts"]["byStatus"], {"active": 1, "none": 2})
+        self.assertEqual(data["activePaying"], 1)
+        self.assertEqual(data["mrrChf"], 12.0)
+        self.assertEqual(data["minutesUsedThisPeriod"], 10)
+        self.assertEqual(data["trialAccounts"], 1)
+        self.assertEqual(data["pendingNonprofit"], 0)
+        self.assertEqual(data["eventPassesActive"], 1)
+        for key in ("sessionsCreated7d", "sessionsCreated30d", "liveRooms", "recordingRooms"):
+            self.assertIsInstance(data[key], int, key)
+        self.assertNotIn("partnerEnquiries", data)
+        self.assert_no_secrets(data)
+
+    def test_overview_mrr_uses_yearly_twelfth_and_nonprofit_discount(self):
+        paying, _, _ = self.seed()
+        sub = accounts.subscription(paying)
+        sub.term_end = sub.period_end + timedelta(days=330)
+        self.assertEqual(self.admin.get("/api/admin/overview").json()["mrrChf"], round(119 / 12, 2))
+        host = accounts.get(paying)
+        host.nonprofit_status = "approved"
+        host.nonprofit_until = datetime.now(timezone.utc) + timedelta(days=200)
+        self.assertEqual(self.admin.get("/api/admin/overview").json()["mrrChf"], round(119 / 24, 2))
+
+    def test_accounts_list_filters_and_pages(self):
+        paying, trial, unverified = self.seed()
+        data = self.admin.get("/api/admin/accounts").json()
+        self.assertEqual(data["total"], 3)
+        self.assertEqual({row["id"] for row in data["items"]}, {paying, trial, unverified})
+        row = next(item for item in data["items"] if item["id"] == paying)
+        self.assertEqual(row["email"], "payer@example.com")
+        self.assertTrue(row["verified"])
+        self.assertEqual(row["planId"], "community")
+        self.assertEqual(row["status"], "active")
+        self.assertEqual(row["minutesUsed"], 10)
+        self.assertEqual(row["allowanceMinutes"], 180)
+        self.assertIsNotNone(row["currentPeriodEnd"])
+        self.assertEqual(row["nonprofitStatus"], "none")
+        for key in ("trialMinutesLeft", "createdAt", "lastLoginAt"):
+            self.assertIn(key, row)
+        trial_row = next(item for item in data["items"] if item["id"] == trial)
+        self.assertEqual(trial_row["trialMinutesLeft"], 30)
+        self.assertEqual(trial_row["passMinutesLeft"], 180)
+        self.assert_no_secrets(data)
+
+        q = self.admin.get("/api/admin/accounts", params={"q": "TRIAL@"}).json()
+        self.assertEqual([r["id"] for r in q["items"]], [trial])
+        self.assertEqual(self.admin.get("/api/admin/accounts", params={"q": paying}).json()["total"], 1)
+        self.assertEqual(self.admin.get("/api/admin/accounts", params={"plan": "free"}).json()["total"], 2)
+        self.assertEqual(self.admin.get("/api/admin/accounts", params={"status": "active"}).json()["total"], 1)
+        self.assertEqual(self.admin.get("/api/admin/accounts", params={"status": "none"}).json()["total"], 2)
+        paged = self.admin.get("/api/admin/accounts", params={"pageSize": 2, "page": 2}).json()
+        self.assertEqual((paged["page"], paged["pages"], len(paged["items"])), (2, 2, 1))
+        clamped = self.admin.get("/api/admin/accounts", params={"pageSize": 2, "page": 99}).json()
+        self.assertEqual(clamped["page"], 2)
+
+    def test_account_detail(self):
+        paying, _, _ = self.seed()
+        r = self.admin.get(f"/api/admin/accounts/{paying}")
+        self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        self.assertEqual(data["id"], paying)
+        self.assertEqual(data["stripeSubscriptionId"], "sub_1")
+        self.assertIsInstance(data["sessions"], list)
+        self.assertIsInstance(data["passes"], list)
+        self.assertIn("usageLast30Days", data)
+        self.assert_no_secrets(data)
+        self.assertEqual(self.admin.get("/api/admin/accounts/nope").status_code, 404)
+
+    def test_deleted_accounts_are_left_out(self):
+        paying, _, _ = self.seed()
+        accounts.hosts[paying].deleted_at = datetime.now(timezone.utc)
+        self.assertEqual(self.admin.get("/api/admin/accounts").json()["total"], 2)
+        self.assertEqual(self.admin.get(f"/api/admin/accounts/{paying}").status_code, 404)
+
+    def test_nonprofit_list_all_puts_pending_first(self):
+        self.signup()
+        r = self.client.post("/api/nonprofit/apply", json={
+            "orgName": "Citizens Assembly Bern", "registryOrWebsite": "https://example.org",
+            "intendedUse": "Deliberation", "category": "citizen_assembly"})
+        self.assertEqual(r.status_code, 200, r.text)
+        app_id = next(iter(billing.applications))
+        r = self.admin.post(f"/api/admin/nonprofit/{app_id}/decision", headers=CSRF,
+                            json={"approve": False, "note": "need more detail"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.admin.get("/api/admin/nonprofit").json()["applications"], [])
+        listed = self.admin.get("/api/admin/nonprofit", params={"status": "all"}).json()["applications"]
+        self.assertEqual([(a["id"], a["status"]) for a in listed], [(app_id, "rejected")])
+        self.assertEqual(listed[0]["reviewerNote"], "need more detail")
+        self.assertEqual(self.admin.get("/api/admin/overview").json()["pendingNonprofit"], 0)
+
+
+class AdminStartupCheckTests(unittest.TestCase):
+    PUBLIC = {"BILLING_MODE": "off", "STRIPE_SECRET_KEY": "", "WEB_CONCURRENCY": "",
+              "PUBLIC_BASE_URL": "https://murmi.example", "HOST_AUTH_SECRET": "a-long-random-host-secret",
+              "ADMIN_EMAIL": "admin@murmi.example", "ADMIN_PASSWORD": "x" * 32, "ADMIN_PASSWORD_HASH": ""}
+
+    def test_short_password_refused_on_public_deployment(self):
+        with mock.patch.dict(os.environ, self.PUBLIC):
+            startup_safety_checks(db_enabled=False)
+            with mock.patch.dict(os.environ, {"ADMIN_PASSWORD": "short-password"}):
+                with self.assertRaises(RuntimeError) as raised:
+                    startup_safety_checks(db_enabled=False)
+                self.assertIn("ADMIN_PASSWORD is shorter than 16", str(raised.exception))
+                self.assertNotIn("short-password", str(raised.exception))
+            with mock.patch.dict(os.environ, {"ADMIN_PASSWORD_HASH": "not-a-hash"}):
+                with self.assertRaises(RuntimeError):
+                    startup_safety_checks(db_enabled=False)
+            with mock.patch.dict(os.environ, {"ADMIN_PASSWORD": "short", "ADMIN_PASSWORD_HASH": hash_password("x")}):
+                startup_safety_checks(db_enabled=False)  # the hash is used; plaintext ignored
+            with mock.patch.dict(os.environ, {"HOST_AUTH_SECRET": "change-me", "PUBLIC_BASE_URL": "http://murmi.example"}):
+                with self.assertRaises(RuntimeError):
+                    startup_safety_checks(db_enabled=False)
+
+    def test_short_password_only_warns_locally(self):
+        with mock.patch.dict(os.environ, {**self.PUBLIC, "PUBLIC_BASE_URL": "http://localhost:5173",
+                                          "ADMIN_PASSWORD": "short-password"}):
+            with mock.patch("builtins.print") as printed:
+                startup_safety_checks(db_enabled=False)
+            output = " ".join(str(c.args) for c in printed.call_args_list)
+            self.assertIn("ADMIN_PASSWORD is shorter than 16", output)
+            self.assertNotIn("short-password", output)
+
+    def test_no_admin_email_means_no_admin_checks(self):
+        with mock.patch.dict(os.environ, {**self.PUBLIC, "ADMIN_EMAIL": "", "ADMIN_PASSWORD": "x"}):
+            startup_safety_checks(db_enabled=False)
+
+
+if __name__ == "__main__":
+    unittest.main()

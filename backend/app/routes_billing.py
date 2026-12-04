@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import hmac
 import logging
 import os
 import re
@@ -15,6 +14,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from pydantic import BaseModel
 
 from . import billing
+from .admin_auth import require_admin
 from .accounts import COOKIE_MAX_AGE_SECONDS, COOKIE_NAME, AccountError, accounts, verify_turnstile
 from .db import NEVER_EXPIRES_SECONDS
 from .entitlements import billing_enabled, entitlements_for
@@ -615,20 +615,8 @@ async def partner_contact(body: PartnerContactRequest, request: Request):
     return {"sent": True}
 
 
-# --- Admin (Authorization: Bearer $ADMIN_TOKEN; 404 when ADMIN_TOKEN is empty) -----------
-
-def require_admin(request: Request) -> None:
-    expected = os.environ.get("ADMIN_TOKEN", "").strip()
-    if not expected:
-        raise HTTPException(status_code=404, detail="Not Found")
-    header = request.headers.get("authorization") or ""
-    scheme, _, supplied = header.partition(" ")
-    ok = scheme.lower() == "bearer" and hmac.compare_digest(
-        supplied.strip().encode("utf-8"), expected.encode("utf-8")
-    )
-    if not ok:
-        raise HTTPException(status_code=401, detail={"code": "admin_unauthorized"})
-
+# --- Admin (signed-in admin cookie, or Bearer $ADMIN_TOKEN; 404 when neither is configured).
+# Sign-in, the cookie and the CSRF header live in admin_auth.py.
 
 # Every route added to this router is behind the admin check.
 admin_router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
@@ -654,16 +642,25 @@ class PartnerRequest(BaseModel):
 
 
 @admin_router.get("/nonprofit")
-async def admin_nonprofit_list():
+async def admin_nonprofit_list(status: str = "pending"):
+    """Pending applications, oldest first. `?status=all` appends decided ones, newest first."""
     pending = sorted(
         (a for a in billing.applications.values() if a.status == "pending"),
         key=lambda a: a.created_at,
     )
+    decided = []
+    if status == "all":
+        decided = sorted(
+            (a for a in billing.applications.values() if a.status != "pending"),
+            key=lambda a: a.reviewed_at or a.created_at, reverse=True,
+        )
     items = []
-    for application in pending:
+    for application in pending + decided:
         host = accounts.get(application.host_id)
         items.append({**_application_payload(application), "hostId": application.host_id,
-                      "email": host.email if host else None})
+                      "email": host.email if host else None,
+                      "reviewedAt": application.reviewed_at.isoformat() if application.reviewed_at else None,
+                      "reviewerNote": application.reviewer_note})
     return {"applications": items}
 
 
@@ -796,3 +793,9 @@ async def admin_debit(body: DebitRequest):
 
 
 router.include_router(admin_router)
+
+from .admin_auth import auth_router as admin_auth_router  # noqa: E402
+from .routes_admin import dashboard_router as admin_dashboard_router  # noqa: E402
+
+router.include_router(admin_auth_router)
+router.include_router(admin_dashboard_router)
