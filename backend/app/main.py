@@ -699,6 +699,11 @@ def _public_url_check() -> None:
         )
 
 
+def turnstile_optional() -> bool:
+    """TURNSTILE_OPTIONAL=1 lets a public deployment run billing without the sign-up bot check."""
+    return os.environ.get("TURNSTILE_OPTIONAL", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _billing_config_problems() -> tuple[list[str], list[str]]:
     """(problems the BILLING_ALLOW_INSECURE_DEV escape hatch may waive, problems it may not)."""
     env = lambda name: os.environ.get(name, "").strip()  # noqa: E731
@@ -706,7 +711,18 @@ def _billing_config_problems() -> tuple[list[str], list[str]]:
     if not env("PUBLIC_BASE_URL"):
         waivable.append("PUBLIC_BASE_URL is not set (links and Checkout return to http://localhost:5173)")
     if not env("TURNSTILE_SECRET_KEY"):
-        waivable.append("TURNSTILE_SECRET_KEY is empty (signup has no captcha)")
+        if turnstile_optional():
+            # Deliberate opt-out (e.g. a Stripe test-mode soft launch): warn, don't refuse.
+            print(
+                "WARNING: TURNSTILE_OPTIONAL=1 and TURNSTILE_SECRET_KEY is empty: organiser sign-up "
+                "has no bot check. Only the per-network sign-up limit and email verification "
+                "protect the free trial. Set the Turnstile keys before a real launch."
+            )
+        else:
+            waivable.append(
+                "TURNSTILE_SECRET_KEY is empty (signup has no captcha; set TURNSTILE_OPTIONAL=1 "
+                "to launch without one on purpose)"
+            )
     if not env("STRIPE_WEBHOOK_SECRET"):
         waivable.append("STRIPE_WEBHOOK_SECRET is empty (/api/stripe/webhook answers 503; renewals and cancellations are missed)")
     if not env("SMTP_HOST"):

@@ -537,7 +537,7 @@ PROD_ENV = {
     "BILLING_MODE": "on", "HOST_AUTH_SECRET": "a-long-random-secret",
     "PUBLIC_BASE_URL": "https://murmi.example", "SMTP_HOST": "smtp.example",
     "TURNSTILE_SECRET_KEY": "turnstile-secret", "STRIPE_WEBHOOK_SECRET": "whsec_x",
-    "STRIPE_SECRET_KEY": "sk_test_x", "BILLING_ALLOW_INSECURE_DEV": "",
+    "STRIPE_SECRET_KEY": "sk_test_x", "BILLING_ALLOW_INSECURE_DEV": "", "TURNSTILE_OPTIONAL": "",
 }
 
 
@@ -608,6 +608,25 @@ class StartupChecksTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError) as raised:
                     startup_safety_checks(db_enabled=True)
                 self.assertIn(name, str(raised.exception))
+
+    def test_turnstile_optional_allows_public_start_without_captcha(self):
+        import contextlib
+        import io
+
+        env = {**PROD_ENV, "TURNSTILE_SECRET_KEY": "", "TURNSTILE_OPTIONAL": "1"}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+            startup_safety_checks(db_enabled=True)
+        self.assertIn("TURNSTILE_OPTIONAL=1", out.getvalue())
+        # The opt-out covers the bot check only: other missing secrets still refuse.
+        with mock.patch.dict(os.environ, {**env, "SMTP_HOST": ""}):
+            with self.assertRaises(RuntimeError) as raised:
+                startup_safety_checks(db_enabled=True)
+            self.assertIn("SMTP_HOST", str(raised.exception))
+        for off in ("", "0", "no"):
+            with mock.patch.dict(os.environ, {**env, "TURNSTILE_OPTIONAL": off}):
+                with self.assertRaises(RuntimeError):
+                    startup_safety_checks(db_enabled=True)
 
     def test_live_stripe_key_without_public_base_url_refused(self):
         # The effective host decides, not PUBLIC_BASE_URL being empty: a live key is public.
