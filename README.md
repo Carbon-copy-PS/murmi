@@ -76,7 +76,8 @@ Copy [`.env.example`](.env.example) to `.env`. Never commit `.env`.
 | `BILLING_MODE` | `off` keeps the open self-host behaviour: no account needed, every feature, no metering. `on` enables organiser accounts, plans and metering (needs Postgres, one backend worker). When unset, billing is on if and only if `STRIPE_SECRET_KEY` is set. |
 | `STRIPE_SECRET_KEY` | Stripe API key (`sk_...` placeholder here; keep the real one in `.env`). Setting it turns billing on unless `BILLING_MODE=off`. |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret (`whsec_...`) of the webhook endpoint `/api/stripe/webhook`. Without it the endpoint refuses every event. |
-| `PUBLIC_BASE_URL` | Public origin of the app (for example `https://murmi.example.org`). Used for Checkout and portal return URLs and links in mails. Required whenever admin or billing is configured, unless `MURMI_LOCAL_DEV=1`. |
+| `PUBLIC_BASE_URL` | Public origin of the frontend (for example `https://murmi.example.org`; with split hosting the Amplify site such as `https://murmi.org`, not the API host). Used for Checkout and portal return URLs and links in mails. Required whenever admin or billing is configured, unless `MURMI_LOCAL_DEV=1`. |
+| `CORS_ALLOW_ORIGINS` | Split hosting only: comma-separated exact frontend origins (for example `https://murmi.org,https://www.murmi.org`) allowed to call the backend cross-origin with the host and admin cookies. Empty (default) = same-origin only, which is what local dev (Vite proxy) and a single server need. No wildcards. |
 | `MURMI_LOCAL_DEV` | `1` on a developer machine only: lets admin or billing start without `PUBLIC_BASE_URL` and treats the server as local (no Secure admin cookie, debit test tool on, warnings instead of refusals). A live Stripe key still counts as public. Never set it on a server. |
 | `ADMIN_EMAIL` | Email of the one admin account that signs in at `/admin` (compared case-insensitively). |
 | `ADMIN_PASSWORD_HASH` | Preferred in production: the admin password as a `pbkdf2$...` hash (see `.env.example` for the one-line command). When set, `ADMIN_PASSWORD` is ignored. |
@@ -95,7 +96,16 @@ Production microphone access on phones needs HTTPS. After deploying the backend 
 
 ### Hosting the frontend separately (AWS Amplify)
 
-By default the backend also serves the built frontend, so one server is enough. To host the frontend on AWS Amplify instead, connect the repository in Amplify (it uses [`amplify.yml`](amplify.yml), which builds `frontend/`) and set the build environment variable `VITE_API_ORIGIN` to the backend's address, for example `https://api.murmi.org`. All API calls and the room WebSocket then go to that origin. In Amplify's rewrites, send `/r/<*>` to `https://api.murmi.org/r/<*>` (200, proxy) so shared results links keep their topic in link previews, and every other path to `/index.html` (200).
+By default the backend also serves the built frontend, so one server is enough. To host the frontend on AWS Amplify instead, connect the repository in Amplify (it uses [`amplify.yml`](amplify.yml), which builds `frontend/`) and set the build environment variable `VITE_API_ORIGIN` to the backend's address, for example `https://api.murmi.org`. All API calls (sessions, sign-in, account, billing, checkout, nonprofit, partner, admin) and the room WebSocket then go to that origin. In Amplify's rewrites, send `/r/<*>` to `https://api.murmi.org/r/<*>` (200, proxy) so shared results links keep their topic in link previews, and every other path to `/index.html` (200).
+
+The organiser sign-in and the admin dashboard use cookies set by the API host, so the backend must allow the frontend's origin with credentials. For murmi.org the backend `.env` has:
+
+```
+PUBLIC_BASE_URL=https://murmi.org
+CORS_ALLOW_ORIGINS=https://murmi.org,https://www.murmi.org
+```
+
+`PUBLIC_BASE_URL` is the frontend, because it builds the links in emails and the Stripe return URLs. The Stripe webhook goes to the API host: `https://api.murmi.org/api/stripe/webhook`. `murmi.org` and `api.murmi.org` are the same site, so the `SameSite=Lax` host cookie and the `SameSite=Strict` admin cookie are still sent; the admin cookie is always `Secure` on a public deployment, and the host cookie is `Secure` when the request arrives over https (nginx on the same machine must send `X-Forwarded-Proto`, as [`setup-https.sh`](setup-https.sh) does). The backend's own copy of `frontend/dist` (served for `/r/` previews and `/assets`) should be built from the same commit with the same `VITE_API_ORIGIN`, so the asset names in the proxied `/r/` page match the files Amplify serves.
 
 ## Architecture
 

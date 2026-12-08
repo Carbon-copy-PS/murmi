@@ -8,7 +8,8 @@ Operational notes for Murmi's Stripe billing. Everything here is done by an oper
 | --- | --- |
 | `BILLING_MODE` | `off` keeps the open self-host behaviour (no accounts, all features, no metering). `on` requires Postgres and a single backend worker. When unset, billing is on if and only if `STRIPE_SECRET_KEY` is set. |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe access. With `BILLING_MODE` unset, an empty secret key means billing off. |
-| `PUBLIC_BASE_URL` | Return URLs for Checkout and the portal, and links in mails. Also decides whether this is a public deployment. Required when admin or billing is configured, unless `MURMI_LOCAL_DEV=1`. |
+| `PUBLIC_BASE_URL` | Return URLs for Checkout and the portal, and links in mails, so it is the frontend's origin (`https://murmi.org` with split hosting, not `https://api.murmi.org`). Also decides whether this is a public deployment. Required when admin or billing is configured, unless `MURMI_LOCAL_DEV=1`. |
+| `CORS_ALLOW_ORIGINS` | Split hosting: the exact frontend origins allowed to call the API with cookies, comma-separated (`https://murmi.org,https://www.murmi.org`). Empty = same-origin only (local dev, single server). Allows the `Content-Type` and `X-Murmi-Admin` headers. Not needed for the Stripe webhook. |
 | `MURMI_LOCAL_DEV` | `1` marks a developer machine: admin or billing may start without `PUBLIC_BASE_URL`, and the server counts as local (no Secure admin cookie, the debit tool and Tools tab on, warnings instead of refusals). A live Stripe key still counts as public. Never set it on a server. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH` (or `ADMIN_PASSWORD`) | The admin account that signs in at `/admin`. See "Admin" below. |
 | `ADMIN_TOKEN` | Optional Bearer secret for scripts calling `/api/admin/*` (formerly typed into `/admin` as the "admin key"; the page no longer uses it). Empty = no Bearer access. With neither this nor an admin email and password, every `/api/admin/*` route answers 404. |
@@ -29,7 +30,7 @@ With billing on, startup refuses to run on a public deployment unless the billin
 
 Go-live checklist (each one is checked at startup):
 
-1. `PUBLIC_BASE_URL=https://<your domain>`, and `MURMI_LOCAL_DEV` unset. With admin or billing configured, an empty `PUBLIC_BASE_URL` is refused unless `MURMI_LOCAL_DEV=1`, so a missing variable can no longer make a server count as local.
+1. `PUBLIC_BASE_URL=https://<your domain>` (the frontend origin, `https://murmi.org` for murmi.org), and `MURMI_LOCAL_DEV` unset. With admin or billing configured, an empty `PUBLIC_BASE_URL` is refused unless `MURMI_LOCAL_DEV=1`, so a missing variable can no longer make a server count as local.
 2. `HOST_AUTH_SECRET`: a long random value (for example `openssl rand -hex 32`). Changing it later signs everyone out.
 3. `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` for the production domain.
 4. `SMTP_HOST` (and port, user, password, from), so verification and reset links are mailed, not logged.
@@ -37,10 +38,20 @@ Go-live checklist (each one is checked at startup):
 
 Also before launch (not checked by startup):
 
-- Create the production webhook endpoint `https://<domain>/api/stripe/webhook` in the live Dashboard with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
+- Create the production webhook endpoint on the API host, `https://api.murmi.org/api/stripe/webhook` for murmi.org (`https://<domain>/api/stripe/webhook` on a single server), in the live Dashboard with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
 - Run `stripe_setup --live` once (add `--annual` when yearly billing is sold), set `ADMIN_EMAIL` with `ADMIN_PASSWORD_HASH` (see "Admin") and `OPS_ALERT_EMAIL`. `ADMIN_TOKEN` only if a script needs the admin API.
 - Set `DPA_URL` (the published data processing agreement) and `SUPPORT_PRIORITY_EMAIL` (the priority support inbox); both are promised to Organisation customers.
 - Enable express payment methods in the live Dashboard (see below).
+
+### Split hosting (murmi.org)
+
+murmi.org runs the frontend on AWS Amplify (`https://murmi.org`) and the backend on EC2 (`https://api.murmi.org`). Billing needs, on top of the checklist above:
+
+- Backend `.env`: `PUBLIC_BASE_URL=https://murmi.org` and `CORS_ALLOW_ORIGINS=https://murmi.org,https://www.murmi.org`. Without the CORS entry the browser blocks every signed-in call (sign-in, dashboard, checkout, confirm, admin).
+- Amplify build environment: `VITE_API_ORIGIN=https://api.murmi.org`. Every API call and the room WebSocket go there, with `credentials: 'include'`.
+- Stripe webhook: `https://api.murmi.org/api/stripe/webhook`. Checkout and portal return to `https://murmi.org/...`, where the page calls `https://api.murmi.org/api/billing/confirm`.
+- Cookies are set by `api.murmi.org` (host-only). `murmi.org` and `api.murmi.org` are the same site, so the host cookie (`SameSite=Lax`) and the admin cookie (`SameSite=Strict`, path `/api/admin`) are still sent on those cross-origin requests. The admin cookie is `Secure` on every public deployment; the host cookie is `Secure` when the request is https as uvicorn sees it, so nginx must send `X-Forwarded-Proto` from a trusted address (see "Reverse proxy" below).
+- `api.murmi.org` is only reached for `/api`, `/ws`, `/r` (proxied by Amplify for link previews) and `/assets`.
 
 ### Express payment methods (Dashboard settings)
 
@@ -120,7 +131,7 @@ Partner enquiries arrive at `OPS_ALERT_EMAIL` from `POST /api/partner/contact` (
 
 ### Signing in
 
-`/admin` signs in with `ADMIN_EMAIL` and the admin password. A successful sign-in sets the `murmi_admin` cookie: httpOnly, `SameSite=Strict`, path `/api/admin`, valid 8 hours, and `Secure` over https and on every public deployment (decided from `PUBLIC_BASE_URL` and the Stripe key, not from the request's `Host`). Its key is derived from `HOST_AUTH_SECRET`, so changing that secret also signs the admin out.
+`/admin` signs in with `ADMIN_EMAIL` and the admin password. A successful sign-in sets the `murmi_admin` cookie: httpOnly, `SameSite=Strict`, path `/api/admin`, valid 8 hours, and `Secure` over https and on every public deployment (decided from `PUBLIC_BASE_URL` and the Stripe key, not from the request's `Host`). Its key is derived from `HOST_AUTH_SECRET`, so changing that secret also signs the admin out. With split hosting the cookie belongs to `api.murmi.org`; the page at `https://murmi.org/admin` sends it because that origin is listed in `CORS_ALLOW_ORIGINS`.
 
 - Wrong email or password gives the same 401. After 5 failures from one address within 15 minutes, sign-in answers 429 until the window passes. Attempts are counted before the password check, so parallel requests cannot slip past the limit. IPv6 addresses count per /64. Failures are logged with the address, never the password.
 - Across all addresses, more than 50 failures in 15 minutes switches sign-in to a queue of one attempt every 3 seconds (attempts that would wait more than 30 seconds get 429). This slows a distributed attack without locking the admin out; `Authorization: Bearer $ADMIN_TOKEN` is never slowed and is the break-glass way in.
