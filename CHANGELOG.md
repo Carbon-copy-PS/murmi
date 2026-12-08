@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Change the project license from MIT to GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`).
 - Select new voting arguments from short discussion windows with recent context, rather than treating each brief pause as a completed argument. Keep captions immediate and preserve conditions, source contributions and genuine differences in views.
 - Simplify Traditional Chinese transcript controls by removing the original-text checkbox; retain the unchanged original JSON download.
 
@@ -41,7 +42,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Open-source release files: MIT license, community health docs, issue/PR templates, Dependabot, and CI.
+- Transcript text and original-data downloads, Traditional Chinese display, and documented transcription evaluation tools.
+- A Chinese explanation of the September transcription changes and their limitations.
+
+- Open-source release files: license, community health docs, issue/PR templates, Dependabot, and CI.
+
+### Fixed
+
+- Handle sockets closed during a broadcast without failing the next receive.
+- Preserve completed Realtime transcriptions directly instead of replacing them with a second pass over a shared audio buffer.
+- Keep short replies, preserve turn order, and wait for final audio acknowledgement when recording stops.
+- Retry transcript saves without blocking captions; mark missing segments and recover late results without duplicating entries.
+- Use a neutral live-transcription prompt and preserve original model output when displaying Traditional Chinese.
+- Expand the vote column to store `strongly_disagree` and migrate older databases without changing existing votes.
 
 ## [0.1.0] - 2026-09-01
 

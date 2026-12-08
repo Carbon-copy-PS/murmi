@@ -187,7 +187,7 @@ assert.ok(html.indexOf('story-coverage-section') > html.indexOf('story-methods')
 assert.ok(!html.includes('story-overlap-section'))
 console.log('Report render checks passed (' + language + '): complete statements, concise sections, profiles, coverage, and AI fallback.')
 `
-const result = await build({ stdin: { contents: source, resolveDir: path.resolve('frontend'), loader: 'jsx' }, bundle: true, platform: 'node', format: 'cjs', jsx: 'automatic', loader: { '.css': 'empty' }, write: false })
+const result = await build({ stdin: { contents: source, resolveDir: path.resolve('frontend'), loader: 'jsx' }, bundle: true, platform: 'node', format: 'cjs', jsx: 'automatic', loader: { '.css': 'empty' }, define: { 'import.meta.env.VITE_API_ORIGIN': '""' }, write: false })
 const directory = await mkdtemp(path.join(tmpdir(), 'murmi-report-render-'))
 try {
   const script = path.join(directory, 'check.cjs')

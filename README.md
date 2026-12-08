@@ -1,6 +1,6 @@
 # Murmi
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
 A web app for collaborative sense-making in live rooms. A host records the conversation; Murmi transcribes it, extracts claims, and lets everyone vote agree or disagree anonymously.
 
@@ -21,7 +21,7 @@ Murmi grew out of research led by Joshua C. Yang at the Computational Social Sci
 
 - **Python 3.10+**
 - **Node.js 18+** (20 is what CI uses)
-- **OpenAI API key** (optional) — realtime captions, final transcription, and claim extraction. Leave the placeholder in `.env` to run in mock mode.
+- **OpenAI API key** (optional) — realtime transcription and claim extraction. Leave the placeholder in `.env` to run in mock mode.
 - **PostgreSQL** (optional) — leave `POSTGRES_HOST` empty for in-memory sessions that reset on restart.
 
 ## Install and quick start
@@ -67,7 +67,7 @@ Copy [`.env.example`](.env.example) to `.env`. Never commit `.env`.
 | --- | --- |
 | `OPENAI_API_KEY` | Required for live transcription and claim extraction. Placeholder enables mock mode. |
 | `OPENAI_REALTIME_TRANSCRIPTION_MODEL` | Realtime caption model (default `gpt-4o-transcribe`). |
-| `OPENAI_FINAL_TRANSCRIPTION_MODEL` | Final-pass transcription model. |
+| `OPENAI_REALTIME_TRANSCRIPTION_PROMPT` | Optional override of the neutral, faithful-transcription prompt. |
 | `POSTGRES_HOST` | Empty = in-memory. Set to `localhost` (or your host) to persist sessions. |
 | `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database connection. Defaults are local-dev only. |
 | `SESSION_TTL_HOURS` | How long a session and its content live before deletion (default 48). |
@@ -92,7 +92,30 @@ Other browsers <----------------- votes, tallies, reports ----------------
 - **Analysis:** claim extraction, Pol.is-inspired opinion clustering, common-ground drafts, HTML reports.
 - **Offline analysis scripts:** [`data-analysis/`](data-analysis/) converts session exports and builds aggregate reports. Raw session files and generated reports are gitignored.
 
-Live captions are intentionally tentative. Each completed speech item is buffered and run through a final transcription pass before it is stored and used for claims.
+Live captions are tentative until their Realtime completion arrives. Completed text is stored directly, including short replies, without a second transcription pass replacing it. Stopping a recording waits for the final audio acknowledgement; missing results are labeled, and failed saves retry in the background.
+
+Selecting Traditional Chinese converts captions and transcript displays to Taiwan-standard characters while preserving the original model text. The transcript panel offers a readable `.txt` download and an original `.json` download that keeps the unconverted model text. See the [Chinese explanation of the September update](docs/transcription-update-2026-09.md) and [technical details and evaluation instructions](backend/tools/README.md).
+
+Save retries are held in memory: a server crash during a database outage can still lose unsaved text. Script conversion does not repair misheard words.
+
+### Opinion groups in live results and reports
+
+Both views use the same versioned analysis of approved statements and votes.
+Groups appear early, from three voters and two statements, with at least one
+response per person. Limited or unstable evidence is labelled provisional rather
+than hidden. Each group shows actual support, neutral, disagreement and missing
+counts. The map also checks whether additional PCA dimensions change the groups.
+See [the opinion-analysis methodology](docs/pca-consistency.md) for settings,
+limitations, reproducible examples and snapshot behaviour.
+
+Group maps also show emerging AI-generated theme labels with links to supporting
+statement votes. They update in the background when evidence changes, and reports
+save the labels with the same vote snapshot. Without an API key or sufficient
+evidence, grouping remains available with a “Theme emerging” label.
+New reports also save the same individual dot positions as live results, without
+participant identifiers or individual ballots. Group colors connect map topics
+to their explanation cards in both views. The backend needs Node.js for the
+shared calculation.
 
 ### Selecting voting cards
 
@@ -105,7 +128,8 @@ examples and procedural talk. See [argument selection and its limits](docs/argum
 ## What works today
 
 - Multi-device join via session code
-- Host-only live audio, realtime captions, and final transcription
+- Host-only live audio, realtime captions, and preserved completed transcripts
+- Traditional Chinese transcript display and downloads, with original text available
 - Per-speaker language preference
 - AI claim extraction and anonymous agree/disagree voting
 - Common-ground mediator (opinion clusters + a shared draft)
@@ -132,26 +156,16 @@ Report vulnerabilities privately. Do not file public issues for security problem
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Copyright 2026 Carbon Copy Association.
+Copyright (c) 2026 Carbon Copy Association.
 
+Murmi is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version (`AGPL-3.0-or-later`).
 
-### Opinion groups in live results and reports
-
-Both views use the same versioned analysis of approved statements and votes.
-Groups appear early, from three voters and two statements, with at least one
-response per person. Limited or unstable evidence is labelled provisional rather
-than hidden. Each group shows actual support, neutral, disagreement and missing
-counts. The map also checks whether additional PCA dimensions change the groups.
-See [the opinion-analysis methodology](docs/pca-consistency.md) for settings,
-limitations, reproducible examples and snapshot behaviour.
-
-Group maps also show emerging AI-generated theme labels with links to supporting
-statement votes. They update in the background when evidence changes, and reports
-save the labels with the same vote snapshot. Without an API key or sufficient
-evidence, grouping remains available with a “Theme emerging” label.
-New reports also save the same individual dot positions as live results, without
-participant identifiers or individual ballots. Group colors connect map topics
-to their explanation cards in both views.
+Murmi is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full license text.
 
 ## Report changes and local review
 
