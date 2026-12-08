@@ -29,7 +29,7 @@ class WebSocketDisconnectTests(unittest.IsolatedAsyncioTestCase):
                 if payload['type'] != 'joined':
                     raise OSError('Client disconnected during a broadcast')
 
-        websocket = WebSocket({'type': 'websocket'}, receive, send)
+        websocket = WebSocket({'type': 'websocket', 'headers': []}, receive, send)
         with patch.object(main, 'sessions', manager), \
              patch.object(main.db, 'save_participant', new_callable=AsyncMock):
             await main.websocket_endpoint(websocket, session_id)

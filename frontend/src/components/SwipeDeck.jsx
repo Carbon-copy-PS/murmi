@@ -57,6 +57,16 @@ function isTypingTarget() {
   return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable
 }
 
+
+// Longer statements step the font down so they fit the fixed-height card;
+// scrolling inside a draggable card is not reliable on touch screens.
+function textLengthClass(text) {
+  const length = (text || '').length
+  if (length > 200) return 'xlong'
+  if (length > 120) return 'long'
+  return ''
+}
+
 export default function SwipeDeck({ statements, onVote, votedCount = 0, hideFocus = false, voteType = 'binary' }) {
   const { t } = useTranslation()
   const isLikert = voteType === 'likert'
@@ -268,7 +278,7 @@ export default function SwipeDeck({ statements, onVote, votedCount = 0, hideFocu
               transition={{ type: 'spring', stiffness: 300, damping: 32 }}
               style={{ zIndex: VISIBLE - pos }}
             >
-              <p className="swipe-text">{s.text}</p>
+              <p className={`swipe-text ${textLengthClass(s.text)}`}>{s.text}</p>
             </motion.div>
           )
         })}
@@ -315,7 +325,7 @@ export default function SwipeDeck({ statements, onVote, votedCount = 0, hideFocu
           )}
           <StatementTags statement={top} />
           <StatementByline statement={top} />
-          <p className="swipe-text">{top.text}</p>
+          <p className={`swipe-text ${textLengthClass(top.text)}`}>{top.text}</p>
           <span className="swipe-hint-row" aria-hidden="true">
             <span className="swipe-grip"><span /><span /><span /></span>
             <span className="swipe-hint-text">{hintText}</span>

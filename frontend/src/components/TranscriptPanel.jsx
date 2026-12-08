@@ -14,7 +14,16 @@ export default function TranscriptPanel({ entries, partial, error, finishing = f
   const readablePartial = formatText(partial?.text, language)
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const bottom = bottomRef.current
+    const pane = bottom?.parentElement
+    if (!bottom || !pane) return
+    // Scroll only the transcript's own pane when it scrolls, so new captions never
+    // drag the whole page (side pane on wide screens).
+    if (pane.scrollHeight > pane.clientHeight + 1 && getComputedStyle(pane).overflowY !== 'visible') {
+      pane.scrollTo({ top: pane.scrollHeight, behavior: 'smooth' })
+    } else {
+      bottom.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
   }, [entries, partial?.text])
 
   if (entries.length === 0 && !partial?.text) {

@@ -39,6 +39,7 @@ export default function AboutPage() {
           <a href="#approach">Our approach</a>
           <a href="#practice">In practice</a>
           <a href="#contact">Contact</a>
+          <a href="/pricing">Pricing</a>
         </nav>
         <a className="about-home-link" href="/">
           Back to home
@@ -251,6 +252,7 @@ export default function AboutPage() {
         <span>Born in the Swiss Alps — built with collective intelligence.</span>
         <nav aria-label="Footer">
           <a href="/">Home</a>
+          <a href="/pricing">Pricing</a>
           <a href="/privacy-policy">Privacy Policy</a>
           <a href="/terms-and-conditions">Terms of Service</a>
         </nav>

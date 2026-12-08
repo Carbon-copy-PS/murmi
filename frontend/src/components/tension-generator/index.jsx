@@ -37,6 +37,7 @@ export default function RecommendationsPanel({
   onGenerate,
   onPublish,
   onClearDrafts,
+  locked = false,
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -184,10 +185,13 @@ export default function RecommendationsPanel({
                   </button>
                 ))}
               </div>
+              {locked && (
+                <p className="plan-lock" data-testid="recommendations-lock">{t('plans.locked.recommendations', { plan: 'Enterprise' })}</p>
+              )}
               <button
                 type="button"
                 className="btn primary tension-generate-btn"
-                disabled={pending}
+                disabled={pending || locked}
                 onClick={handleGenerate}
                 data-testid="recommendations-generate"
               >
@@ -215,7 +219,7 @@ export default function RecommendationsPanel({
                   type="button"
                   className="tension-link-btn"
                   onClick={handleGenerate}
-                  disabled={pending}
+                  disabled={pending || locked}
                   data-testid="recommendations-regenerate"
                 >
                   {t('recommendations.regenerate')}

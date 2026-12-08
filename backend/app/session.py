@@ -31,6 +31,7 @@ class Participant:
     audio_level: float = 0.0
     last_level_update: float = 0.0
     last_vote_at: float = 0.0
+    billing_owner: bool = False  # set at join from the organiser cookie; only they see billing
 
 
 @dataclass
@@ -70,6 +71,7 @@ class Session:
     transcript: list = field(default_factory=list)
     host_participant_id: Optional[str] = None
     host_client_ids: set[str] = field(default_factory=set)
+    owner_client_ids: set[str] = field(default_factory=set)  # browsers the billing owner joined from
     active_mic_id: Optional[str] = None
     recording: bool = False
     statements: list[Statement] = field(default_factory=list)
@@ -97,6 +99,13 @@ class Session:
     report_snapshot: Optional[dict] = None
     common_ground_instructions: str = DEFAULT_COMMON_GROUND_INSTRUCTIONS
     vote_comments_public: bool = True
+    owner_host_id: Optional[str] = None
+    recommendations_used: int = 0
+    entitlement_source: str = "plan"  # "plan" or "pass:<id>"
+    analysis_quality: str = "standard"  # "standard" | "enhanced"
+    template_id: Optional[str] = None
+    ai_paused: bool = False  # AI processing paused after the grace buffer ran out
+    archived: bool = False  # hidden from the active list, kept forever (Organisation)
 
 
 SILENCE_THRESHOLD = 0.01
@@ -175,10 +184,18 @@ class SessionManager:
         topic: str | None = None,
         vote_type: str = "likert",
         language: str | None = None,
+        owner_host_id: str | None = None,
+        entitlement_source: str = "plan",
+        analysis_quality: str = "standard",
+        template_id: str | None = None,
     ) -> str:
         session_id = uuid.uuid4().hex[:6].upper()
         session = self._new_session(session_id, topic, vote_type, language)
         session.public_id = self._gen_public_id()
+        session.owner_host_id = owner_host_id
+        session.entitlement_source = entitlement_source
+        session.analysis_quality = analysis_quality
+        session.template_id = template_id
         self.sessions[session_id] = session
         return session_id
 
@@ -236,6 +253,13 @@ class SessionManager:
             )
         if "vote_comments_public" in data and data["vote_comments_public"] is not None:
             session.vote_comments_public = bool(data["vote_comments_public"])
+        session.owner_host_id = data.get("owner_host_id")
+        session.recommendations_used = int(data.get("recommendations_used") or 0)
+        session.entitlement_source = data.get("entitlement_source") or "plan"
+        session.analysis_quality = data.get("analysis_quality") or "standard"
+        session.template_id = data.get("template_id") or None
+        session.ai_paused = bool(data.get("ai_paused") or False)
+        session.archived = bool(data.get("archived") or False)
         for client_id, member in data.get("members", {}).items():
             pid = member.get("participant_id")
             if client_id and pid:
@@ -244,6 +268,8 @@ class SessionManager:
                 session.participant_names[pid] = member["name"]
             if client_id and member.get("is_host"):
                 session.host_client_ids.add(client_id)
+                if member.get("is_owner"):
+                    session.owner_client_ids.add(client_id)
                 if not session.language and member.get("language"):
                     session.language = member["language"]
             if client_id and "auto_approve" in member:
@@ -439,6 +465,19 @@ class SessionManager:
     def is_host(self, session_id: str, participant_id: str) -> bool:
         session = self.sessions.get(session_id)
         return session is not None and self._is_host(session, participant_id)
+
+    def revoke_owner_client(self, session_id: str, client_id: str) -> None:
+        """A browser that hosted as the owner account joins without being signed in as
+        that account: owner host rights follow the account, so this tab loses them (and
+        the microphone). Co-hosts are not affected."""
+        session = self.sessions.get(session_id)
+        if not session or not client_id:
+            return
+        session.owner_client_ids.discard(client_id)
+        session.host_client_ids.discard(client_id)
+        pid = session.known_participants.get(client_id)
+        if pid is not None and session.host_participant_id == pid:
+            session.host_participant_id = None
 
     def is_recorder(self, session_id: str, participant_id: str) -> bool:
         session = self.sessions.get(session_id)

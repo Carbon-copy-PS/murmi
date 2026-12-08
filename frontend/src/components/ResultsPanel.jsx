@@ -139,12 +139,20 @@ function StatementRow({ s, voteType = 'binary' }) {
   )
 }
 
-function ExportBar({ ctx }) {
+// Exports follow the plan matrix (PDF: Community+; CSV, JSON and raw votes: Pro+) and
+// are decided by the server per participant; participants get none with billing on.
+// `ownerNote` (billing owner only) says which plan includes a locked export.
+function ExportBar({ ctx, access }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
   const hasData = ctx.statements.some((s) => s.approved)
   const hasRawVotes = (ctx.results?.voters?.length ?? 0) > 0
-  if (!hasData) return null
+  const allow = access || {}
+  const anyExport = allow.pdf || allow.data || allow.summary
+  if (!hasData || !anyExport) return null
+  const lockedNotes = allow.ownerNote
+    ? [!allow.pdf && t('export.lockedPdf'), !allow.data && t('export.lockedData')].filter(Boolean)
+    : []
 
   const sid = ctx.sessionId
 
@@ -166,33 +174,47 @@ function ExportBar({ ctx }) {
           <span className="result-section-hint">{t('export.hint')}</span>
         </div>
         <div className="export-actions">
-          <button
-            className="export-btn"
-            onClick={() => exportPDF(ctx, exportFilename(sid, 'pdf'))}
-            data-testid="export-pdf"
-          >
-            PDF
-          </button>
-          <button
-            className="export-btn"
-            onClick={() => downloadFile(exportFilename(sid, 'csv'), buildCSV(ctx), 'text/csv')}
-            data-testid="export-csv"
-          >
-            CSV
-          </button>
-          <button
-            className="export-btn"
-            onClick={() => downloadFile(exportFilename(sid, 'json'), buildJSON(ctx), 'application/json')}
-            data-testid="export-json"
-          >
-            JSON
-          </button>
-          <button className="export-btn primary" onClick={copySummary} data-testid="export-summary">
-            {copied ? t('export.copied') : t('export.copySummary')}
-          </button>
+          {allow.pdf && (
+            <button
+              className="export-btn"
+              onClick={() => exportPDF(ctx, exportFilename(sid, 'pdf'))}
+              data-testid="export-pdf"
+            >
+              PDF
+            </button>
+          )}
+          {allow.data && (
+            <button
+              className="export-btn"
+              onClick={() => downloadFile(exportFilename(sid, 'csv'), buildCSV(ctx), 'text/csv')}
+              data-testid="export-csv"
+            >
+              CSV
+            </button>
+          )}
+          {allow.data && (
+            <button
+              className="export-btn"
+              onClick={() => downloadFile(exportFilename(sid, 'json'), buildJSON(ctx), 'application/json')}
+              data-testid="export-json"
+            >
+              JSON
+            </button>
+          )}
+          {allow.summary && (
+            <button className="export-btn primary" onClick={copySummary} data-testid="export-summary">
+              {copied ? t('export.copied') : t('export.copySummary')}
+            </button>
+          )}
         </div>
+        {lockedNotes.map((note) => (
+          <p key={note} className="result-section-hint export-locked-note" data-testid="export-locked-note">
+            {note}
+          </p>
+        ))}
       </section>
 
+      {allow.data && (
       <section className="result-section export-bar" data-testid="export-raw-votes">
         <div className="result-section-head">
           <span className="result-section-title">{t('export.rawVotesTitle')}</span>
@@ -229,6 +251,7 @@ function ExportBar({ ctx }) {
           </button>
         </div>
       </section>
+      )}
     </>
   )
 }
@@ -794,6 +817,8 @@ function CommonGroundSection({
   onClearRecommendationDrafts,
   cluster = null,
   hideVote = false,
+  commonGroundLocked = false,
+  recommendationsLocked = false,
 }) {
   const { t } = useTranslation()
   const hasGenericVotes = payload && (payload.consensus?.length > 0 || payload.divisive?.length > 0)
@@ -842,9 +867,9 @@ function CommonGroundSection({
             type="button"
             className="cg-new-version-btn"
             data-testid="cg-generate"
-            disabled={!canGenerate || pending}
+            disabled={!canGenerate || pending || commonGroundLocked}
             onClick={() => onGenerate(payload, defaultMode)}
-            title={t('cg.generateTitle', { mode: defaultModeLabel })}
+            title={commonGroundLocked ? t('billing.locked.generic') : t('cg.generateTitle', { mode: defaultModeLabel })}
           >
             {t('cg.newVersion')}
           </button>
@@ -868,6 +893,10 @@ function CommonGroundSection({
 
       {!pending && error && <p className="cg-error" data-testid="cg-error">{error}</p>}
 
+      {isHost && commonGroundLocked && (
+        <p className="plan-lock" data-testid="cg-plan-lock">{t('billing.locked.generic')}</p>
+      )}
+
       {!pending && !sorted.length && isHost && (
         <div className="cg-empty" data-testid="cg-empty">
           <span className="cg-empty-icon" aria-hidden="true">
@@ -884,7 +913,7 @@ function CommonGroundSection({
             type="button"
             className="cg-generate-cta"
             data-testid="cg-generate"
-            disabled={!canGenerate || pending}
+            disabled={!canGenerate || pending || commonGroundLocked}
             onClick={() => onGenerate(payload, defaultMode)}
             title={t('cg.generateTitle', { mode: defaultModeLabel })}
           >
@@ -927,6 +956,7 @@ function CommonGroundSection({
             onGenerate={onGenerateRecommendations}
             onPublish={onPublishRecommendations}
             onClearDrafts={onClearRecommendationDrafts}
+            locked={recommendationsLocked}
           />
         </div>
       )}
@@ -963,6 +993,11 @@ export default function ResultsPanel({
   onFinalizeReport = () => {},
   onRefreshThemes,
   onPublishReport = () => {},
+  commonGroundLocked = false,
+  recommendationsLocked = false,
+  reportRegenerateLocked = false,
+  publicResultsLocked = false,
+  exportAccess = null,
 }) {
   const { t, i18n } = useTranslation()
   const cluster = useMemo(
@@ -1026,6 +1061,8 @@ export default function ResultsPanel({
       onClearRecommendationDrafts={onClearRecommendationDrafts}
       cluster={cluster}
       hideVote={publicView}
+      commonGroundLocked={commonGroundLocked}
+      recommendationsLocked={recommendationsLocked}
     />
   )
 
@@ -1037,6 +1074,8 @@ export default function ResultsPanel({
       publicId={publicId}
       onGenerate={onFinalizeReport}
       onPublish={onPublishReport}
+      canRegenerate={!reportRegenerateLocked}
+      canPublish={!publicResultsLocked}
     />
   ) : null
 
@@ -1063,7 +1102,7 @@ export default function ResultsPanel({
         <Placeholder title={t('results.opinionClusters')} message={message} />
         {commonGroundSection}
         {cluster.consensus.length > 0 && <ConsensusBlocks cluster={cluster} voteType={voteType} />}
-        {!publicView && <ExportBar ctx={exportCtx} />}
+        {!publicView && <ExportBar ctx={exportCtx} access={exportAccess} />}
         {reportControls}
       </div>
     )
@@ -1094,7 +1133,7 @@ export default function ResultsPanel({
 
       <ConsensusBlocks cluster={cluster} voteType={voteType} />
 
-      {!publicView && <ExportBar ctx={exportCtx} />}
+      {!publicView && <ExportBar ctx={exportCtx} access={exportAccess} />}
 
       {reportControls}
     </div>

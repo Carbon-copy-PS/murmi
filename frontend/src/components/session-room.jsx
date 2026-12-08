@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useRef } from 'react'
+import useMediaQuery from '../utils/use-media-query'
 import { useTranslation } from 'react-i18next'
 import { APP_NAME } from '../constants/app'
 import { getLanguage } from '../constants/languages'
@@ -26,6 +27,20 @@ import { createRoomSocket } from '../utils/room-socket'
 import CommonGroundPopup from './common-ground-popup'
 import { DEFAULT_CG_MODE, DEFAULT_CG_INSTRUCTIONS } from '../constants/common-ground-mode'
 import { getReportCopy } from './final-report/report-copy'
+import UsageMeter from './billing/UsageMeter'
+import HostBillingBanner from './billing/HostBillingBanner'
+import UpgradeDialog from './billing/UpgradeDialog'
+import PreStartWarning from './billing/PreStartWarning'
+import {
+  ACCOUNT_EVENT,
+  LOW_TIME_MINUTES,
+  WARN_FRACTION,
+  readFlag,
+  sessionMinutesLeft,
+  usedFraction,
+  warn80Key,
+  writeFlag,
+} from './billing/billing-ui'
 
 const noop = () => {}
 const TraditionalTranscriptPanel = lazy(() => import('./TraditionalTranscriptPanel'))
@@ -33,6 +48,14 @@ const TraditionalTranscriptPanel = lazy(() => import('./TraditionalTranscriptPan
 const REALTIME_SAMPLE_RATE = 24000
 const AUDIO_BUFFER_SIZE = 4096
 const AUTO_APPROVE_MS = 5000
+// plan_limit codes that stop AI for the session (billing owner only).
+const PLAN_BLOCK_CODES = [
+  'ai_paused', 'allowance_exhausted', 'email_unverified', 'no_owner', 'daily_cap', 'global_spend_limit', 'past_due',
+]
+// Blocks that more discussion time fixes: the owner gets the upgrade dialog.
+const UPGRADE_CODES = ['ai_paused', 'allowance_exhausted', 'past_due']
+// Abuse backstops, not allowance problems: a neutral notice, never the upgrade dialog.
+const SAFETY_CODES = ['daily_cap', 'global_spend_limit']
 
 function resampleBuffer(buffer, inputRate, outputRate) {
   if (inputRate === outputRate) return buffer
@@ -88,6 +111,10 @@ function EditIcon() {
   )
 }
 
+const NO_EXPORTS = { pdf: false, data: false, summary: false, ownerNote: false }
+
+const SPLIT_LAYOUT_QUERY = '(min-width: 1024px)'
+
 export default function SessionRoom({ sessionId, userName, userLanguage, wantsHost, onLeave }) {
   const { t, i18n } = useTranslation()
   const [connStatus, setConnStatus] = useState('connecting')
@@ -98,6 +125,22 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   const [captionFinishing, setCaptionFinishing] = useState(false)
   const [recording, setRecording] = useState(false)
   const [isHost, setIsHost] = useState(false)
+  // Billing owner only (plan_status with billingOwner: true); null for everyone else.
+  const [hostPlan, setHostPlan] = useState(null)
+  // Server-decided exports for this participant (none until the server says so).
+  const [exportAccess, setExportAccess] = useState(NO_EXPORTS)
+  const [billingState, setBillingState] = useState(null)
+  const [graceLeft, setGraceLeft] = useState(0)
+  const [upgradeReason, setUpgradeReason] = useState(null)
+  const [preStartOpen, setPreStartOpen] = useState(false)
+  const [warn80Dismissed, setWarn80Dismissed] = useState(false)
+  const [limitNotice, setLimitNotice] = useState(null)
+  // Synthesis asked again too soon (any host): a short message with the wait.
+  const [rateNotice, setRateNotice] = useState('')
+  const rateNoticeTimeoutRef = useRef(null)
+  // Co-hosts only: the neutral AI paused state (no reason, no plan, no price).
+  const [aiPaused, setAiPaused] = useState(false)
+  const [roomError, setRoomError] = useState(null)
   const [isRecorder, setIsRecorder] = useState(false)
   const [view, setView] = useState('record')
   const [statements, setStatements] = useState([])
@@ -162,6 +205,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   const audioCleanupRef = useRef(null)
   const ensureMicPipelineRef = useRef(async () => {})
   const recordingRef = useRef(false)
+  const preStartAckRef = useRef(false)
   const participantIdRef = useRef(null)
   const isHostRef = useRef(false)
   const isRecorderRef = useRef(false)
@@ -185,16 +229,57 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
 
   useEffect(() => { requestPermission() }, [])
 
+  // 80 % banner: one dismissal per organiser and allowance period.
+  const warnKey = hostPlan?.billingOwner ? warn80Key(hostPlan) : null
+  useEffect(() => {
+    if (warnKey) setWarn80Dismissed(readFlag(warnKey))
+  }, [warnKey])
+
+  // Grace countdown runs locally and re-syncs on every billing_state message.
+  const graceTicking = billingState?.status === 'grace' && recording
+  useEffect(() => {
+    if (!graceTicking) return undefined
+    const id = setInterval(() => setGraceLeft((left) => Math.max(0, left - 1)), 1000)
+    return () => clearInterval(id)
+  }, [graceTicking, billingState])
+
+  // Back from checkout in this tab: /api/billing/confirm returns the fresh account.
+  useEffect(() => {
+    function onAccount(event) {
+      const account = event.detail
+      if (!account?.authenticated) return
+      setHostPlan((prev) => {
+        if (!prev?.billingOwner || prev.hostId !== account.hostId) return prev
+        const next = { ...prev, ...account, billingOwner: true }
+        if (account.aiAllowed) delete next.accessBlock
+        return next
+      })
+      if (account.aiAllowed) {
+        setBillingState(null)
+        setUpgradeReason(null)
+        setLimitNotice(null)
+      }
+    }
+    window.addEventListener(ACCOUNT_EVENT, onAccount)
+    return () => window.removeEventListener(ACCOUNT_EVENT, onAccount)
+  }, [])
+
   useEffect(() => {
     i18n.changeLanguage(resolveUiLanguage(roomLanguage))
   }, [roomLanguage, i18n])
 
+  // Laptops and wide tablets: the mic and live transcript sit in a side pane next to the
+  // tabs, so the recorder never has to leave voting or results to see the conversation.
+  const wideLayout = useMediaQuery(SPLIT_LAYOUT_QUERY)
+  const splitLayout = wideLayout && isRecorder
+  const shownView = splitLayout && view === 'record' ? 'statements' : view
+
   useEffect(() => {
     const root = document.documentElement
-    if (view === 'record') root.classList.add('room-record-view')
+    if (shownView === 'record') root.classList.add('room-record-view')
     else root.classList.remove('room-record-view')
     return () => root.classList.remove('room-record-view')
-  }, [view])
+  }, [shownView])
 
   useEffect(() => {
     if (!connected || tourStartedRef.current || hasOnboarded()) return undefined
@@ -270,6 +355,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
       timers.clear()
       if (cgTimeoutRef.current) clearTimeout(cgTimeoutRef.current)
       if (recommendationsTimeoutRef.current) clearTimeout(recommendationsTimeoutRef.current)
+      if (rateNoticeTimeoutRef.current) clearTimeout(rateNoticeTimeoutRef.current)
     }
   }, [])
 
@@ -339,6 +425,97 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
           }
           break
         }
+        case 'export_access':
+          setExportAccess({
+            pdf: msg.pdf === true,
+            data: msg.data === true,
+            summary: msg.summary === true,
+            ownerNote: msg.ownerNote === true,
+          })
+          break
+        case 'plan_status': {
+          if (msg.billingOwner !== true) {
+            setHostPlan(null)
+            break
+          }
+          const next = { ...msg }
+          delete next.type
+          if (next.aiPaused && !next.aiAllowed) next.accessBlock = 'ai_paused'
+          setHostPlan(next)
+          if (next.aiAllowed && sessionMinutesLeft(next) > 0) {
+            // A plan change or new period: clear grace/paused without touching the room.
+            setBillingState((prev) => (prev && prev.status !== 'ok' && prev.status !== 'warn_80' ? null : prev))
+            setUpgradeReason((prev) => (prev === 'paused' ? null : prev))
+            setLimitNotice(null)
+          }
+          break
+        }
+        case 'plan_usage': {
+          const fields = { ...msg }
+          delete fields.type
+          setHostPlan((prev) => (prev?.billingOwner ? { ...prev, ...fields, billingOwner: true } : prev))
+          break
+        }
+        case 'billing_state':
+          setBillingState({
+            status: msg.status,
+            minutesLeft: msg.minutesLeft,
+            graceSecondsLeft: msg.graceSecondsLeft,
+            reason: msg.reason || null,
+          })
+          if (msg.status === 'grace') setGraceLeft(Number(msg.graceSecondsLeft || 0))
+          if (msg.status === 'paused' && SAFETY_CODES.includes(msg.reason)) {
+            // Daily safety limit: resets tomorrow; buying time would not help.
+            setHostPlan((prev) => (prev ? { ...prev, accessBlock: msg.reason } : prev))
+            setLimitNotice(msg.reason)
+          } else if (msg.status === 'paused') {
+            setUpgradeReason('paused')
+            setHostPlan((prev) => (prev ? { ...prev, accessBlock: 'ai_paused' } : prev))
+          }
+          break
+        case 'plan_limit':
+          if (PLAN_BLOCK_CODES.includes(msg.code)) {
+            setHostPlan((prev) => (prev ? { ...prev, accessBlock: msg.code } : prev))
+            setRecording(false)
+            recordingRef.current = false
+            if (UPGRADE_CODES.includes(msg.code)) setUpgradeReason('paused')
+            else setLimitNotice(msg.code)
+          } else if (msg.code === 'feature_locked') {
+            setUpgradeReason('feature')
+          } else {
+            // concurrent_streams, rate_limited: nothing stays blocked.
+            setLimitNotice(msg.code)
+          }
+          break
+        case 'rate_limited': {
+          // Synthesis asked again too soon: stop the spinner and say how long to wait.
+          const seconds = Math.max(1, Math.ceil(Number(msg.retryAfterSeconds) || 30))
+          const text = t('errors.synthesisRateLimited', { count: seconds })
+          if (msg.kind === 'common_ground') {
+            if (cgTimeoutRef.current) clearTimeout(cgTimeoutRef.current)
+            setCgPending(false)
+            setCgPendingMode(null)
+            setCgError(text)
+          } else if (msg.kind === 'recommendations') {
+            if (recommendationsTimeoutRef.current) clearTimeout(recommendationsTimeoutRef.current)
+            setRecommendationsPending(false)
+            setRecommendationsError(text)
+          } else {
+            if (rateNoticeTimeoutRef.current) clearTimeout(rateNoticeTimeoutRef.current)
+            setRateNotice(text)
+            rateNoticeTimeoutRef.current = setTimeout(() => setRateNotice(''), seconds * 1000)
+          }
+          break
+        }
+        case 'ai_status':
+          setAiPaused(Boolean(msg.paused))
+          break
+        case 'room_full':
+          setRoomError('room_full')
+          break
+        case 'error':
+          if (msg.code === 'session_not_found') setRoomError('session_not_found')
+          break
         case 'participants_status':
           setParticipants(msg.participants || [])
           break
@@ -694,7 +871,20 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   async function toggleRecording() {
     if (!isRecorder) return
     const nextRecording = !recording
+    if (nextRecording && hostPlan?.billingOwner) {
+      if (UPGRADE_CODES.includes(hostPlan.accessBlock)) {
+        setUpgradeReason('paused')
+        return
+      }
+      // First microphone start in this room with little time left: warn, never block.
+      if (!preStartAckRef.current && sessionMinutesLeft(hostPlan) < LOW_TIME_MINUTES) {
+        setPreStartOpen(true)
+        return
+      }
+    }
     if (nextRecording) {
+      preStartAckRef.current = true
+      setLimitNotice(null)
       try {
         await ensureMicPipeline()
       } catch (err) {
@@ -994,6 +1184,38 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
     && publicReportUrl
     && ['published', 'stale'].includes(reportStatus)
   )
+  // v2: synthesis (common ground, recommendations, report) is on every plan, rate limited
+  // server-side. Only custom common-ground instructions depend on the plan.
+  const isBillingOwner = hostPlan?.billingOwner === true
+  const planFeatures = isBillingOwner ? hostPlan.features || null : null
+  const planBlocked = isBillingOwner && Boolean(hostPlan?.accessBlock)
+  const commonGroundLocked = false
+  const recommendationsLocked = false
+  const reportRegenerateLocked = false
+  const publicResultsLocked = false
+  const cgInstructionsLocked = Boolean(planFeatures && planFeatures.customCgInstructions === false)
+  const maxHosts = isBillingOwner && typeof hostPlan.maxCohosts === 'number' ? hostPlan.maxCohosts + 1 : undefined
+  const billingStatus = billingState?.status || 'ok'
+  const meterMinutes = isBillingOwner ? sessionMinutesLeft(hostPlan) : 0
+  const fraction = isBillingOwner ? usedFraction(hostPlan) : null
+  let bannerKind = null
+  if (isBillingOwner) {
+    if (billingStatus === 'grace' && recording && graceLeft > 0) bannerKind = 'grace'
+    else if (
+      UPGRADE_CODES.includes(hostPlan.accessBlock)
+      || (billingStatus === 'paused' && !SAFETY_CODES.includes(billingState?.reason))
+    ) bannerKind = upgradeReason ? null : 'paused'
+    else if (
+      !warn80Dismissed
+      && meterMinutes > 0
+      && (billingStatus === 'warn_80' || (fraction != null && fraction >= WARN_FRACTION))
+    ) bannerKind = 'warn80'
+  }
+
+  function dismissWarn80() {
+    writeFlag(warn80Key(hostPlan))
+    setWarn80Dismissed(true)
+  }
 
   function openCommonGroundResults() {
     setView('results')
@@ -1013,10 +1235,45 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
     updateTabsScrollHint()
     window.addEventListener('resize', updateTabsScrollHint)
     return () => window.removeEventListener('resize', updateTabsScrollHint)
-  }, [isHost, isRecorder])
+  }, [isHost, isRecorder, splitLayout])
+
+  // Keep the active tab visible when the tab strip scrolls (narrow screens, long labels).
+  useEffect(() => {
+    const el = tabsScrollRef.current
+    const active = el?.querySelector('.tab.active')
+    if (!el || !active || el.scrollWidth <= el.clientWidth) return
+    const target = active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2
+    el.scrollTo({ left: Math.max(0, target), behavior: 'smooth' })
+  }, [view])
+
+  if (roomError) {
+    return (
+      <div className="room room-blocked" data-testid="room-blocked">
+        <p>{t(roomError === 'room_full' ? 'plans.roomFull' : 'plans.sessionMissing')}</p>
+        <button type="button" className="btn primary" onClick={onLeave}>{t('room.leave')}</button>
+      </div>
+    )
+  }
+
+  const recordView = (
+    <div className="record-view" data-testid="record-view">
+      <button
+        className={`record-btn ${recording ? 'active' : ''}`}
+        onClick={toggleRecording}
+        disabled={!connected || !isRecorder || (planBlocked && !recording && !UPGRADE_CODES.includes(hostPlan?.accessBlock))}
+      >
+        <span className="record-dot" />
+        {isRecorder ? (recording ? t('room.stop') : t('room.record')) : t('room.listening')}
+      </button>
+
+      <Suspense fallback={<p role="status">{t('transcript.preparing')}</p>}>
+        <Transcript entries={tourActive ? TOUR_TRANSCRIPT : transcript} partial={tourActive ? null : partialCaption} error={tourActive ? '' : captionError} finishing={!tourActive && captionFinishing} recording={recording} language={roomLanguage} sessionId={sessionId} allowExport={!tourActive && exportAccess.data} />
+      </Suspense>
+    </div>
+  )
 
   return (
-    <div className={`room${view === 'record' ? ' room-record' : ''}`}>
+    <div className={`room${shownView === 'record' ? ' room-record' : ''}${splitLayout ? ' room-split' : ''}`}>
       <div className="room-top">
         <div className="room-bar">
           <div className="room-status">
@@ -1031,6 +1288,12 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
               {connStatus === 'offline' && t('room.status.disconnected')}
             </span>
             {isHost && <span className="host-badge" data-testid="host-badge">{t('room.hostBadge')}</span>}
+            {isHost && isBillingOwner && (
+              <UsageMeter plan={hostPlan} onOpen={() => setUpgradeReason('more')} />
+            )}
+            {isHost && !isBillingOwner && aiPaused && (
+              <span className="ai-paused-chip" data-testid="ai-paused-chip">{t('billing.aiPaused')}</span>
+            )}
           </div>
           <div className="room-actions">
             <span className="room-lang-pill" data-testid="room-language" title={activeLanguage.label}>
@@ -1143,6 +1406,55 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
         </div>
       </div>
 
+      {isHost && isBillingOwner && (bannerKind || limitNotice) && (
+        <div className="room-billing" data-testid="room-billing">
+          <HostBillingBanner
+            kind={bannerKind}
+            minutesLeft={meterMinutes}
+            graceSecondsLeft={graceLeft}
+            onUpgrade={() => setUpgradeReason(bannerKind === 'grace' || bannerKind === 'paused' ? 'paused' : 'more')}
+            onDismiss={dismissWarn80}
+          />
+          {limitNotice && !bannerKind && (
+            <p className="plan-limit-note" role="status" data-testid="plan-limit-note">
+              {t(`billing.limits.${limitNotice}`, { defaultValue: t('billing.limits.generic') })}
+            </p>
+          )}
+        </div>
+      )}
+
+      {isHost && rateNotice && (
+        <p className="plan-limit-note" role="status" data-testid="rate-limit-note">{rateNotice}</p>
+      )}
+
+      {upgradeReason && isBillingOwner && (
+        <UpgradeDialog
+          reason={upgradeReason}
+          currentPlanId={hostPlan.planId}
+          inRoom
+          returnTo="/"
+          onClose={() => setUpgradeReason(null)}
+        />
+      )}
+
+      {preStartOpen && isBillingOwner && (
+        <PreStartWarning
+          modal
+          minutesLeft={meterMinutes}
+          aiAvailable={meterMinutes > 0}
+          onClose={() => setPreStartOpen(false)}
+          onContinue={() => {
+            preStartAckRef.current = true
+            setPreStartOpen(false)
+            toggleRecording()
+          }}
+          onUpgrade={() => {
+            setPreStartOpen(false)
+            setUpgradeReason('low')
+          }}
+        />
+      )}
+
       {showShare && (
         <ShareModal sessionId={sessionId} topic={topic} publicId={publicId} onClose={() => setShowShare(false)} />
       )}
@@ -1180,164 +1492,163 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
         </section>
       )}
 
-      <div className="tabs-wrap" ref={tabsWrapRef} data-testid="tabs-wrap">
-      <div className="tabs" ref={tabsScrollRef} onScroll={updateTabsScrollHint}>
-        {isRecorder && (
-          <button
-            className={`tab ${view === 'record' ? 'active' : ''}`}
-            onClick={() => setView('record')}
-            data-testid="tab-record"
-          >
-            {t('tabs.record')}
-          </button>
-        )}
-        <button
-          className={`tab ${view === 'statements' ? 'active' : ''}`}
-          onClick={() => setView('statements')}
-          data-testid="tab-vote"
-        >
-          {t('tabs.vote')}
-          {isHost && pendingCount > 0 && (
-            <span className="badge pending" data-testid="pending-badge">{pendingCount}</span>
+      <div className="room-body">
+        {splitLayout && <aside className="room-aside" aria-label={t('tabs.record')}>{recordView}</aside>}
+        <div className="room-main">
+          <div className="tabs-wrap" ref={tabsWrapRef} data-testid="tabs-wrap">
+          <div className="tabs" ref={tabsScrollRef} onScroll={updateTabsScrollHint}>
+            {isRecorder && !splitLayout && (
+              <button
+                className={`tab ${shownView === 'record' ? 'active' : ''}`}
+                onClick={() => setView('record')}
+                data-testid="tab-record"
+              >
+                {t('tabs.record')}
+              </button>
+            )}
+            <button
+              className={`tab ${shownView === 'statements' ? 'active' : ''}`}
+              onClick={() => setView('statements')}
+              data-testid="tab-vote"
+            >
+              {t('tabs.vote')}
+              {isHost && pendingCount > 0 && (
+                <span className="badge pending" data-testid="pending-badge">{pendingCount}</span>
+              )}
+              {unvotedCount > 0 && <span className="badge">{unvotedCount}</span>}
+            </button>
+            <button
+              className={`tab ${shownView === 'results' ? 'active' : ''}`}
+              onClick={() => setView('results')}
+            >
+              {t('tabs.results')}
+            </button>
+            {isHost && (
+              <button
+                className={`tab ${shownView === 'participants' ? 'active' : ''}`}
+                onClick={() => setView('participants')}
+                data-testid="tab-participants"
+              >
+                {t('tabs.participants')}
+                {participants.length > 0 && <span className="badge">{participants.length}</span>}
+              </button>
+            )}
+            {isHost && (
+              <button
+                className={`tab ${shownView === 'settings' ? 'active' : ''}`}
+                onClick={() => setView('settings')}
+                data-testid="tab-settings"
+              >
+                {t('tabs.settings')}
+              </button>
+            )}
+          </div>
+            <span className="tabs-scroll-hint" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16">
+                <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" d="M9 6l6 6-6 6" />
+              </svg>
+            </span>
+          </div>
+
+          {!splitLayout && shownView === 'record' && recordView}
+          {shownView === 'statements' && (
+            <StatementsPanel
+              statements={tourActive ? TOUR_STATEMENTS : statements}
+              onVote={tourActive ? noop : handleVote}
+              isHost={isHost}
+              isRecorder={isRecorder}
+              onApprove={tourActive ? noop : handleApprove}
+              onReject={tourActive ? noop : handleReject}
+              onEditStatement={tourActive ? noop : handleEditStatement}
+              onDeleteStatement={tourActive ? noop : handleDeleteStatement}
+              onAddStatement={tourActive ? noop : handleAddStatement}
+              canAddStatement={canAddStatement}
+              statementSubmitted={statementSubmitted}
+              onClearStatementSubmitted={() => setStatementSubmitted(false)}
+              autoApprove={autoApprove}
+              heldIds={heldIds}
+              onHold={tourActive ? noop : handleHold}
+              voteType={voteType}
+              votingActive={tourActive ? true : votingActive}
+            />
           )}
-          {unvotedCount > 0 && <span className="badge">{unvotedCount}</span>}
-        </button>
-        <button
-          className={`tab ${view === 'results' ? 'active' : ''}`}
-          onClick={() => setView('results')}
-        >
-          {t('tabs.results')}
-        </button>
-        {isHost && (
-          <button
-            className={`tab ${view === 'participants' ? 'active' : ''}`}
-            onClick={() => setView('participants')}
-            data-testid="tab-participants"
-          >
-            {t('tabs.participants')}
-            {participants.length > 0 && <span className="badge">{participants.length}</span>}
-          </button>
-        )}
-        {isHost && (
-          <button
-            className={`tab ${view === 'settings' ? 'active' : ''}`}
-            onClick={() => setView('settings')}
-            data-testid="tab-settings"
-          >
-            {t('tabs.settings')}
-          </button>
-        )}
-      </div>
-        <span className="tabs-scroll-hint" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16">
-            <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" d="M9 6l6 6-6 6" />
-          </svg>
-        </span>
-      </div>
+          {shownView === 'results' && (
+            <ResultsPanel
+              statements={tourActive ? TOUR_STATEMENTS : statements}
+              results={tourActive ? TOUR_RESULTS : results}
+              isHost={isHost}
+              topic={tourActive ? 'Essentials for a fair society' : topic}
+              sessionId={sessionId}
+              voteType={voteType}
+              commonGroundHistory={tourActive ? TOUR_COMMON_GROUND_HISTORY : commonGroundHistory}
+              cgPending={tourActive ? false : cgPending}
+              cgPendingMode={tourActive ? null : cgPendingMode}
+              cgError={tourActive ? null : cgError}
+              defaultMode={cgMode}
+              onGenerateCommonGround={tourActive ? noop : requestCommonGround}
+              onDismissCommonGround={tourActive ? noop : dismissCommonGround}
+              onVoteCommonGround={tourActive ? noop : voteCommonGround}
+              onEndorseCommonGround={tourActive ? noop : endorseCommonGround}
+              recommendationsPending={tourActive ? false : recommendationsPending}
+              recommendationsError={tourActive ? null : recommendationsError}
+              recommendationDrafts={tourActive ? null : recommendationDrafts}
+              onGenerateRecommendations={tourActive ? noop : requestRecommendations}
+              onPublishRecommendations={tourActive ? noop : publishRecommendations}
+              onClearRecommendationDrafts={tourActive ? noop : clearRecommendationDrafts}
+              publicId={publicId}
+              reportStatus={tourActive ? 'none' : reportStatus}
+              reportSnapshot={tourActive ? null : reportSnapshot}
+              reportVersion={tourActive ? 0 : reportVersion}
+              onRefreshThemes={tourActive ? noop : () => wsRef.current?.send(JSON.stringify({type:'get_results', refreshThemes:true}))}
+              onFinalizeReport={tourActive ? noop : finalizeReport}
+              onPublishReport={tourActive ? noop : publishReport}
+              commonGroundLocked={tourActive ? false : commonGroundLocked}
+              recommendationsLocked={tourActive ? false : recommendationsLocked}
+              reportRegenerateLocked={tourActive ? false : reportRegenerateLocked}
+              publicResultsLocked={tourActive ? false : publicResultsLocked}
+              exportAccess={exportAccess}
+            />
+          )}
+          {shownView === 'participants' && isHost && (
+            <ParticipantsPanel
+              participants={tourActive ? TOUR_PARTICIPANTS : participants}
+              currentId={tourActive ? 'you' : participantIdRef.current}
+              canManageHosts={isHost}
+              maxHosts={maxHosts}
+              onToggleHost={requestToggleHost}
+              onSetRecorder={requestSetRecorder}
+              onToggleStatementPermission={handleToggleStatementPermission}
+            />
+          )}
+          {shownView === 'settings' && isHost && (
+            <SettingsPanel
+              roomLanguage={roomLanguage}
+              onLanguageChange={handleLanguageChange}
+              cgMode={cgMode}
+              onCgModeChange={handleSetCgMode}
+              cgInstructions={cgInstructions}
+              onSaveCgInstructions={handleSaveCgInstructions}
+              voteCommentsPublic={voteCommentsPublic}
+              onToggleVoteCommentsPublic={handleToggleVoteCommentsPublic}
+              autoApprove={autoApprove}
+              onToggleAutoApprove={handleToggleAutoApprove}
+              voteType={voteType}
+              voteTypeLocked={voteTypeLocked}
+              defaultCanAddStatement={defaultCanAddStatement}
+              onToggleDefaultStatementPermission={handleSetDefaultStatementPermission}
+              votingOpen={votingOpen}
+              votingLifetimeHours={votingLifetimeHours}
+              votingExpiresAt={votingExpiresAt}
+              votingActivity={votingActivity}
+              onSetVotingOpen={requestSetVotingOpen}
+              onSetVotingLifetime={handleSetVotingLifetime}
+              commonGroundLocked={commonGroundLocked}
+              cgInstructionsLocked={cgInstructionsLocked}
+            />
+          )}
 
-      {view === 'record' && (
-        <div className="record-view" data-testid="record-view">
-          <button
-            className={`record-btn ${recording ? 'active' : ''}`}
-            onClick={toggleRecording}
-            disabled={!connected || !isRecorder}
-          >
-            <span className="record-dot" />
-            {isRecorder ? (recording ? t('room.stop') : t('room.record')) : t('room.listening')}
-          </button>
-
-          <Suspense fallback={<p role="status">{t('transcript.preparing')}</p>}>
-            <Transcript entries={tourActive ? TOUR_TRANSCRIPT : transcript} partial={tourActive ? null : partialCaption} error={tourActive ? '' : captionError} finishing={!tourActive && captionFinishing} recording={recording} language={roomLanguage} sessionId={sessionId} allowExport={!tourActive} />
-          </Suspense>
         </div>
-      )}
-      {view === 'statements' && (
-        <StatementsPanel
-          statements={tourActive ? TOUR_STATEMENTS : statements}
-          onVote={tourActive ? noop : handleVote}
-          isHost={isHost}
-          isRecorder={isRecorder}
-          onApprove={tourActive ? noop : handleApprove}
-          onReject={tourActive ? noop : handleReject}
-          onEditStatement={tourActive ? noop : handleEditStatement}
-          onDeleteStatement={tourActive ? noop : handleDeleteStatement}
-          onAddStatement={tourActive ? noop : handleAddStatement}
-          canAddStatement={canAddStatement}
-          statementSubmitted={statementSubmitted}
-          onClearStatementSubmitted={() => setStatementSubmitted(false)}
-          autoApprove={autoApprove}
-          heldIds={heldIds}
-          onHold={tourActive ? noop : handleHold}
-          voteType={voteType}
-          votingActive={tourActive ? true : votingActive}
-        />
-      )}
-      {view === 'results' && (
-        <ResultsPanel
-          statements={tourActive ? TOUR_STATEMENTS : statements}
-          results={tourActive ? TOUR_RESULTS : results}
-          isHost={isHost}
-          topic={tourActive ? 'Essentials for a fair society' : topic}
-          sessionId={sessionId}
-          voteType={voteType}
-          commonGroundHistory={tourActive ? TOUR_COMMON_GROUND_HISTORY : commonGroundHistory}
-          cgPending={tourActive ? false : cgPending}
-          cgPendingMode={tourActive ? null : cgPendingMode}
-          cgError={tourActive ? null : cgError}
-          defaultMode={cgMode}
-          onGenerateCommonGround={tourActive ? noop : requestCommonGround}
-          onDismissCommonGround={tourActive ? noop : dismissCommonGround}
-          onVoteCommonGround={tourActive ? noop : voteCommonGround}
-          onEndorseCommonGround={tourActive ? noop : endorseCommonGround}
-          recommendationsPending={tourActive ? false : recommendationsPending}
-          recommendationsError={tourActive ? null : recommendationsError}
-          recommendationDrafts={tourActive ? null : recommendationDrafts}
-          onGenerateRecommendations={tourActive ? noop : requestRecommendations}
-          onPublishRecommendations={tourActive ? noop : publishRecommendations}
-          onClearRecommendationDrafts={tourActive ? noop : clearRecommendationDrafts}
-          publicId={publicId}
-          reportStatus={tourActive ? 'none' : reportStatus}
-          reportSnapshot={tourActive ? null : reportSnapshot}
-          reportVersion={tourActive ? 0 : reportVersion}
-          onRefreshThemes={tourActive ? noop : () => wsRef.current?.send(JSON.stringify({type:'get_results', refreshThemes:true}))}
-          onFinalizeReport={tourActive ? noop : finalizeReport}
-          onPublishReport={tourActive ? noop : publishReport}
-        />
-      )}
-      {view === 'participants' && isHost && (
-        <ParticipantsPanel
-          participants={tourActive ? TOUR_PARTICIPANTS : participants}
-          currentId={tourActive ? 'you' : participantIdRef.current}
-          canManageHosts={isHost}
-          onToggleHost={requestToggleHost}
-          onSetRecorder={requestSetRecorder}
-          onToggleStatementPermission={handleToggleStatementPermission}
-        />
-      )}
-      {view === 'settings' && isHost && (
-        <SettingsPanel
-          roomLanguage={roomLanguage}
-          onLanguageChange={handleLanguageChange}
-          cgMode={cgMode}
-          onCgModeChange={handleSetCgMode}
-          cgInstructions={cgInstructions}
-          onSaveCgInstructions={handleSaveCgInstructions}
-          voteCommentsPublic={voteCommentsPublic}
-          onToggleVoteCommentsPublic={handleToggleVoteCommentsPublic}
-          autoApprove={autoApprove}
-          onToggleAutoApprove={handleToggleAutoApprove}
-          voteType={voteType}
-          voteTypeLocked={voteTypeLocked}
-          defaultCanAddStatement={defaultCanAddStatement}
-          onToggleDefaultStatementPermission={handleSetDefaultStatementPermission}
-          votingOpen={votingOpen}
-          votingLifetimeHours={votingLifetimeHours}
-          votingExpiresAt={votingExpiresAt}
-          votingActivity={votingActivity}
-          onSetVotingOpen={requestSetVotingOpen}
-          onSetVotingLifetime={handleSetVotingLifetime}
-        />
-      )}
+      </div>
 
       {confirm && (
         <ConfirmDialog

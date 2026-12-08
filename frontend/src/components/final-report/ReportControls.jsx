@@ -9,8 +9,10 @@ export default function ReportControls({
   publicId = null,
   onGenerate = () => {},
   onPublish = () => {},
+  canRegenerate = true,
+  canPublish = true,
 }) {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [showPreview, setShowPreview] = useState(false)
   const copy = getReportCopy(report?.sourceLanguage || i18n.language)
   const publicUrl = publicId ? `/r/${encodeURIComponent(publicId)}` : null
@@ -39,11 +41,17 @@ export default function ReportControls({
             {showPreview ? copy.hidePreview : copy.preview}
           </button>
         )}
-        {status === 'draft_ready' && (
+        {status === 'draft_ready' && canPublish && (
           <button onClick={onPublish}>{copy.publishAndShare || copy.publish}</button>
         )}
-        {status === 'stale' && (
+        {status === 'draft_ready' && !canPublish && (
+          <p className="plan-lock" data-testid="report-publish-lock">{t('plans.locked.public_results', { plan: 'Enterprise' })}</p>
+        )}
+        {status === 'stale' && canRegenerate && (
           <button onClick={onGenerate}>{copy.regenerate}</button>
+        )}
+        {status === 'stale' && !canRegenerate && (
+          <p className="plan-lock" data-testid="report-regenerate-lock">{t('plans.locked.report_regenerate', { plan: 'Enterprise' })}</p>
         )}
         {status === 'published' && publicUrl && (
           <a href={publicUrl} target="_blank" rel="noreferrer">{copy.openReport}</a>

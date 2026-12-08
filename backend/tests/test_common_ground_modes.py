@@ -44,10 +44,12 @@ class CommonGroundModeTests(unittest.IsolatedAsyncioTestCase):
                     source.statements[0].votes['p0'] = 'neutral'
                     source.common_ground_history[0]['groupStatement'] = 'CHANGED_AFTER_CAPTURE'
                     return {'landscape': landscape}
-                socket = WebSocket({'type': 'websocket'}, receive, AsyncMock())
+                socket = WebSocket({'type': 'websocket', 'headers': []}, receive, AsyncMock())
                 with (patch.object(main, 'sessions', manager),
                       patch.object(main, 'get_opinion_analysis', side_effect=opinion),
                       patch.object(main, 'run_common_ground', new_callable=AsyncMock) as run,
+                      # Each mode is its own request; the per-session synthesis limit is not under test.
+                      patch.object(main, 'synthesis_limiter', main.SynthesisRateLimiter()),
                       patch.object(main.db, 'save_participant', new_callable=AsyncMock)):
                     await main.websocket_endpoint(socket, source.id)
                     await asyncio.sleep(0)

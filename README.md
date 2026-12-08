@@ -70,14 +70,42 @@ Copy [`.env.example`](.env.example) to `.env`. Never commit `.env`.
 | `OPENAI_REALTIME_TRANSCRIPTION_PROMPT` | Optional override of the neutral, faithful-transcription prompt. |
 | `POSTGRES_HOST` | Empty = in-memory. Set to `localhost` (or your host) to persist sessions. |
 | `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database connection. Defaults are local-dev only. |
-| `SESSION_TTL_HOURS` | How long a session and its content live before deletion (default 48). |
+| `SESSION_TTL_HOURS` | With billing off and `SESSION_RETENTION_ENFORCED=1`: how long a new session and its content live before deletion (default 48). Ignored otherwise. |
+| `SESSION_RETENTION_ENFORCED` | Billing off only. Empty (default) = sessions are never deleted. `1` = delete sessions once their stored expiry passes. With billing on, retention is always enforced (see below). |
 | `SESSION_PURGE_INTERVAL_MINUTES` | How often expired sessions are swept. |
+| `BILLING_MODE` | `off` keeps the open self-host behaviour: no account needed, every feature, no metering. `on` enables organiser accounts, plans and metering (needs Postgres, one backend worker). When unset, billing is on if and only if `STRIPE_SECRET_KEY` is set. |
+| `STRIPE_SECRET_KEY` | Stripe API key (`sk_...` placeholder here; keep the real one in `.env`). Setting it turns billing on unless `BILLING_MODE=off`. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret (`whsec_...`) of the webhook endpoint `/api/stripe/webhook`. Without it the endpoint refuses every event. |
+| `PUBLIC_BASE_URL` | Public origin of the frontend (for example `https://murmi.example.org`; with split hosting the Amplify site such as `https://murmi.org`, not the API host). Used for Checkout and portal return URLs and links in mails. Required whenever admin or billing is configured, unless `MURMI_LOCAL_DEV=1`. |
+| `CORS_ALLOW_ORIGINS` | Split hosting only: comma-separated exact frontend origins (for example `https://murmi.org,https://www.murmi.org`) allowed to call the backend cross-origin with the host and admin cookies. The origin of `PUBLIC_BASE_URL` (plus its `www.` variant for a bare domain) is always allowed as well, and the backend logs the allowed list at startup. With both empty the API is same-origin only, which is what local dev (Vite proxy) and a single server need. No wildcards or `null`; on a public deployment entries must be https. |
+| `MURMI_LOCAL_DEV` | `1` on a developer machine only: lets admin or billing start without `PUBLIC_BASE_URL` and treats the server as local (no Secure admin cookie, debit test tool on, warnings instead of refusals). A live Stripe key still counts as public. Never set it on a server. |
+| `ADMIN_EMAIL` | Email of the one admin account that signs in at `/admin` (compared case-insensitively). |
+| `ADMIN_PASSWORD_HASH` | Preferred in production: the admin password as a `pbkdf2$...` hash (see `.env.example` for the one-line command). When set, `ADMIN_PASSWORD` is ignored. |
+| `ADMIN_PASSWORD` | Plaintext admin password, for local use. A public deployment refuses to start when it is shorter than 16 characters. Changing it signs the admin out everywhere. |
+| `ADMIN_TOKEN` | Optional. `Authorization: Bearer` secret for scripts calling `/api/admin/*`. Empty = no Bearer access. With neither this nor `ADMIN_EMAIL` and a password, every `/api/admin/*` route answers 404. |
+| `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret for sign-up and the partner form. Empty skips the check (development only). |
+| `BILLING_ALLOW_INSECURE_DEV` | `1` lets a non-local **test** deployment start with billing on while Turnstile, SMTP, the webhook secret or `PUBLIC_BASE_URL` are missing (warnings only). Never with a live Stripe key, and never without a real `HOST_AUTH_SECRET`. |
+
+With admin or billing configured, startup refuses an empty `PUBLIC_BASE_URL` unless `MURMI_LOCAL_DEV=1`. With billing on, a public deployment (a non-localhost `PUBLIC_BASE_URL`, or any live Stripe key) refuses to start unless `PUBLIC_BASE_URL`, `TURNSTILE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SMTP_HOST` and a non-default `HOST_AUTH_SECRET` are all set. Local development on localhost with a test key starts with warnings. `EMAIL_VERIFICATION_REQUIRED=false` temporarily skips email confirmation (for example until SMTP is configured); keep it on in production.
+
+**Retention:** with billing on, each session is deleted with all its content (transcript, cards, votes, participants, results and reports) when its plan's retention ends: Free 48 hours and Community 90 days after creation. Pro, Organisation, Partner and Event Pass sessions are never deleted. An upgrade extends retention; a downgrade or lapse never shortens it. Sessions that are live or recording are skipped until they end. The first start with enforcement gives every existing session a fresh countdown from that moment, so nothing is deleted on deploy; older sessions with no owner account are kept indefinitely.
+
+**Self-hosting:** set `BILLING_MODE=off` (or leave `STRIPE_SECRET_KEY` empty) to run Murmi exactly as before: no sign-in for hosts, all features, any model, no usage limits, and no automatic deletion unless you set `SESSION_RETENTION_ENFORCED=1`. Billing details for operators are in [`docs/billing-runbook.md`](docs/billing-runbook.md).
 
 Production microphone access on phones needs HTTPS. After deploying the backend (see [`deploy.sh`](deploy.sh)), run [`setup-https.sh`](setup-https.sh) with your domain.
 
 ### Hosting the frontend separately (AWS Amplify)
 
-By default the backend also serves the built frontend, so one server is enough. To host the frontend on AWS Amplify instead, connect the repository in Amplify (it uses [`amplify.yml`](amplify.yml), which builds `frontend/`) and set the build environment variable `VITE_API_ORIGIN` to the backend's address, for example `https://api.murmi.org`. All API calls and the room WebSocket then go to that origin. In Amplify's rewrites, send `/r/<*>` to `https://api.murmi.org/r/<*>` (200, proxy) so shared results links keep their topic in link previews, and every other path to `/index.html` (200).
+By default the backend also serves the built frontend, so one server is enough. To host the frontend on AWS Amplify instead, connect the repository in Amplify (it uses [`amplify.yml`](amplify.yml), which builds `frontend/`) and set the build environment variable `VITE_API_ORIGIN` to the backend's address, for example `https://api.murmi.org`. All API calls (sessions, sign-in, account, billing, checkout, nonprofit, partner, admin) and the room WebSocket then go to that origin. In Amplify's rewrites, send `/r/<*>` to `https://api.murmi.org/r/<*>` (200, proxy) so shared results links keep their topic in link previews, and every other path to `/index.html` (200).
+
+The organiser sign-in and the admin dashboard use cookies set by the API host, so the backend must allow the frontend's origin with credentials. For murmi.org the backend `.env` has:
+
+```
+PUBLIC_BASE_URL=https://murmi.org
+CORS_ALLOW_ORIGINS=https://murmi.org,https://www.murmi.org
+```
+
+`PUBLIC_BASE_URL` is the frontend, because it builds the links in emails and the Stripe return URLs. The Stripe webhook goes to the API host: `https://api.murmi.org/api/stripe/webhook`. `murmi.org` and `api.murmi.org` are the same site, so the `SameSite=Lax` host cookie and the `SameSite=Strict` admin cookie are still sent; both are `Secure` on every public deployment, whatever the proxy forwards. [`ecosystem.config.js`](ecosystem.config.js) pins `--proxy-headers --forwarded-allow-ips 127.0.0.1`, so uvicorn trusts `X-Forwarded-*` only from nginx on the same machine. The backend's own copy of `frontend/dist` (served for `/r/` previews and `/assets`) should be built from the same commit with the same `VITE_API_ORIGIN`, so the asset names in the proxied `/r/` page match the files Amplify serves.
 
 ## Architecture
 
