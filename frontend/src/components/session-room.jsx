@@ -135,6 +135,9 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
   const [preStartOpen, setPreStartOpen] = useState(false)
   const [warn80Dismissed, setWarn80Dismissed] = useState(false)
   const [limitNotice, setLimitNotice] = useState(null)
+  // Synthesis asked again too soon (any host): a short message with the wait.
+  const [rateNotice, setRateNotice] = useState('')
+  const rateNoticeTimeoutRef = useRef(null)
   // Co-hosts only: the neutral AI paused state (no reason, no plan, no price).
   const [aiPaused, setAiPaused] = useState(false)
   const [roomError, setRoomError] = useState(null)
@@ -352,6 +355,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
       timers.clear()
       if (cgTimeoutRef.current) clearTimeout(cgTimeoutRef.current)
       if (recommendationsTimeoutRef.current) clearTimeout(recommendationsTimeoutRef.current)
+      if (rateNoticeTimeoutRef.current) clearTimeout(rateNoticeTimeoutRef.current)
     }
   }, [])
 
@@ -483,6 +487,26 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
             setLimitNotice(msg.code)
           }
           break
+        case 'rate_limited': {
+          // Synthesis asked again too soon: stop the spinner and say how long to wait.
+          const seconds = Math.max(1, Math.ceil(Number(msg.retryAfterSeconds) || 30))
+          const text = t('errors.synthesisRateLimited', { count: seconds })
+          if (msg.kind === 'common_ground') {
+            if (cgTimeoutRef.current) clearTimeout(cgTimeoutRef.current)
+            setCgPending(false)
+            setCgPendingMode(null)
+            setCgError(text)
+          } else if (msg.kind === 'recommendations') {
+            if (recommendationsTimeoutRef.current) clearTimeout(recommendationsTimeoutRef.current)
+            setRecommendationsPending(false)
+            setRecommendationsError(text)
+          } else {
+            if (rateNoticeTimeoutRef.current) clearTimeout(rateNoticeTimeoutRef.current)
+            setRateNotice(text)
+            rateNoticeTimeoutRef.current = setTimeout(() => setRateNotice(''), seconds * 1000)
+          }
+          break
+        }
         case 'ai_status':
           setAiPaused(Boolean(msg.paused))
           break
@@ -1243,7 +1267,7 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
       </button>
 
       <Suspense fallback={<p role="status">{t('transcript.preparing')}</p>}>
-        <Transcript entries={tourActive ? TOUR_TRANSCRIPT : transcript} partial={tourActive ? null : partialCaption} error={tourActive ? '' : captionError} finishing={!tourActive && captionFinishing} recording={recording} language={roomLanguage} sessionId={sessionId} allowExport={!tourActive} />
+        <Transcript entries={tourActive ? TOUR_TRANSCRIPT : transcript} partial={tourActive ? null : partialCaption} error={tourActive ? '' : captionError} finishing={!tourActive && captionFinishing} recording={recording} language={roomLanguage} sessionId={sessionId} allowExport={!tourActive && exportAccess.data} />
       </Suspense>
     </div>
   )
@@ -1397,6 +1421,10 @@ export default function SessionRoom({ sessionId, userName, userLanguage, wantsHo
             </p>
           )}
         </div>
+      )}
+
+      {isHost && rateNotice && (
+        <p className="plan-limit-note" role="status" data-testid="rate-limit-note">{rateNotice}</p>
       )}
 
       {upgradeReason && isBillingOwner && (

@@ -58,6 +58,8 @@
     "micMuted": "Votre micro est coupé. Réactivez-le dans les paramètres système ou le navigateur, puis appuyez à nouveau sur Enregistrer.",
     "cgFailed": "Impossible de générer un terrain d'entente.",
     "cgTimeout": "Délai dépassé lors de la génération du terrain d'entente. Veuillez réessayer.",
+    "synthesisRateLimited_one": "Demande répétée trop vite. Réessayez dans {{count}} seconde.",
+    "synthesisRateLimited_other": "Demande répétée trop vite. Réessayez dans {{count}} secondes.",
     "tensionsFailed": "Impossible de générer les tensions.",
     "tensionsTimeout": "Délai dépassé lors de la génération des tensions. Veuillez réessayer.",
     "recommendationsFailed": "Impossible de générer les recommandations.",

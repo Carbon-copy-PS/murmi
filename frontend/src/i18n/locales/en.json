@@ -58,6 +58,8 @@
     "micMuted": "Your microphone is muted. Unmute it in system settings or your browser, then press Record again.",
     "cgFailed": "Could not generate common ground.",
     "cgTimeout": "Timed out generating common ground. Please try again.",
+    "synthesisRateLimited_one": "Asked again too soon. Try again in {{count}} second.",
+    "synthesisRateLimited_other": "Asked again too soon. Try again in {{count}} seconds.",
     "tensionsFailed": "Could not generate tensions.",
     "tensionsTimeout": "Timed out generating tensions. Please try again.",
     "recommendationsFailed": "Could not generate recommendations.",

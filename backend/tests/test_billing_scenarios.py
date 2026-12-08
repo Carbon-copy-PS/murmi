@@ -16,6 +16,10 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
+# PUBLIC_BASE_URL is a public https host here, so the host cookie is Secure (as in
+# production): the client must speak https for the cookie to come back.
+HTTPS_CLIENT = "https://testserver"
+
 from backend.app import main as main_mod
 from backend.app.accounts import accounts
 from backend.app.entitlements import FREE_TRIAL_SECONDS
@@ -64,7 +68,10 @@ class ScenarioBase(sb.StripeBillingBase):
         return r.json()["sessionId"]
 
     def join(self, client, session_id, name, client_id, wants_host):
-        ws = client.websocket_connect(f"/ws/{session_id}")
+        # The test client does not attach Secure cookies to a wss:// URL; a browser does.
+        cookie = client.cookies.get("murmi_host")
+        headers = {"cookie": f"murmi_host={cookie}"} if cookie else {}
+        ws = client.websocket_connect(f"/ws/{session_id}", headers=headers)
         ws.__enter__()
         self.addCleanup(self._close, ws)
         ws.send_json({"type": "join", "name": name, "wantsHost": wants_host, "clientId": client_id})
@@ -105,7 +112,7 @@ class TrialAbuseScenario(ScenarioBase):
         accounts.clock = lambda: FROZEN
         clients = []
         for email in ("abuser@gmail.com", "abuser+1@gmail.com", "a.buser+2@gmail.com"):
-            c = TestClient(app)
+            c = TestClient(app, base_url=HTTPS_CLIENT)
             self.signup(email, client=c)
             clients.append(c)
         # Verified in the order signed up: only the first alias to verify gets the trial.
@@ -117,9 +124,9 @@ class TrialAbuseScenario(ScenarioBase):
         self.assertEqual(sum(left), 30)
 
         # Two more sign-ups from this IP are fine, the 6th inside 24 h is throttled.
-        self.signup("other1@example.com", client=TestClient(app))
-        self.signup("other2@example.com", client=TestClient(app))
-        r = TestClient(app).post(
+        self.signup("other1@example.com", client=TestClient(app, base_url=HTTPS_CLIENT))
+        self.signup("other2@example.com", client=TestClient(app, base_url=HTTPS_CLIENT))
+        r = TestClient(app, base_url=HTTPS_CLIENT).post(
             "/api/auth/signup",
             json={"email": "other3@example.com", "password": "password123", "turnstileToken": "t"},
         )
@@ -131,7 +138,7 @@ class TrialAbuseScenario(ScenarioBase):
         email = self.me(winner)["email"]
         self.assertEqual(winner.delete("/api/account").status_code, 200)
         accounts.clock = lambda: FROZEN + timedelta(hours=25)  # past the IP window
-        again = TestClient(app)
+        again = TestClient(app, base_url=HTTPS_CLIENT)
         self.signup(email, client=again)
         token = asyncio.run(accounts.issue_token(self.me(again)["hostId"], "verify"))
         asyncio.run(accounts.verify_email(token))
@@ -257,7 +264,7 @@ class LimitGraceUpgradeScenario(ScenarioBase):
         accounts.hosts[host_id].trial_seconds_used = FREE_TRIAL_SECONDS - 2
         sid = self.new_session()
         owner, _ = self.join(self.client, sid, "Owner", "owner-client", True)
-        guest, _ = self.join(TestClient(app), sid, "Pat", "pat-client", False)
+        guest, _ = self.join(TestClient(app, base_url=HTTPS_CLIENT), sid, "Pat", "pat-client", False)
         self.start_recording(owner)
         seen = self.record_until_paused(owner)
         states = [m["status"] for m in seen if m.get("type") == "billing_state"]
@@ -292,7 +299,7 @@ class ReturnAfterCheckoutScenario(ScenarioBase):
         sid = self.new_session()
         path = f"/session/{sid}"
         owner, _ = self.join(self.client, sid, "Owner", "owner-client", True)
-        guest, _ = self.join(TestClient(app), sid, "Pat", "pat-client", False)
+        guest, _ = self.join(TestClient(app, base_url=HTTPS_CLIENT), sid, "Pat", "pat-client", False)
         r = self.checkout("pro", return_to=path)
         self.assertEqual(r.status_code, 200, r.text)
         cs_id = r.json()["id"]
@@ -326,7 +333,7 @@ class ParticipantsScenario(ScenarioBase):
         sid = self.new_session()
         statement = sessions.add_custom_statement(sid, "Build more housing")
         owner, _ = self.join(self.client, sid, "Owner", "owner-client", True)
-        anon = TestClient(app)
+        anon = TestClient(app, base_url=HTTPS_CLIENT)
         guest, joined = self.join(anon, sid, "Pat", "pat-client", False)
         self.assertFalse(joined["isHost"])
         received = [joined]

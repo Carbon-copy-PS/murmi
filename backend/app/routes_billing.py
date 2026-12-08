@@ -67,17 +67,23 @@ def cookie_host_id(cookies) -> str | None:
     return accounts.host_id_from_cookie(token)
 
 
+def _host_cookie_secure(request: Request) -> bool:
+    """Secure over https, and always on a public deployment (decided from configuration,
+    like the admin cookie), so it never depends on the proxy sending X-Forwarded-Proto."""
+    from .main import is_public_deployment  # late import: main imports this module
+
+    return request.url.scheme == "https" or is_public_deployment()
+
+
 def set_host_cookie(response: Response, host_id: str, request: Request) -> None:
     # Host-only cookie for the API host. SameSite=Lax still sends it to api.murmi.org from
     # https://murmi.org (same site, different origin) on credentialed fetches and sockets.
-    # Secure follows the request scheme: behind nginx on the same machine uvicorn trusts
-    # X-Forwarded-Proto from 127.0.0.1, so https requests set a Secure cookie.
     response.set_cookie(
         COOKIE_NAME,
         accounts.cookie_for(host_id),
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=_host_cookie_secure(request),
         path="/",
         max_age=COOKIE_MAX_AGE_SECONDS,
     )

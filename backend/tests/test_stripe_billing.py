@@ -15,6 +15,10 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
+# PUBLIC_BASE_URL is a public https host here, so the host cookie is Secure (as in
+# production): the client must speak https for the cookie to come back.
+HTTPS_CLIENT = "https://testserver"
+
 import stripe
 
 from backend.app import admin_auth, billing, mailer
@@ -236,7 +240,7 @@ class StripeBillingBase(unittest.TestCase):
         self.addCleanup(billing.set_gateway, None)
         sessions.sessions.clear()
         self.addCleanup(sessions.sessions.clear)
-        self.client = TestClient(app)
+        self.client = TestClient(app, base_url=HTTPS_CLIENT)
 
     # --- helpers ---
 
@@ -279,7 +283,7 @@ class StripeBillingBase(unittest.TestCase):
 
 class CheckoutTests(StripeBillingBase):
     def test_checkout_requires_verified_account(self):
-        anon = TestClient(app)
+        anon = TestClient(app, base_url=HTTPS_CLIENT)
         r = anon.post("/api/billing/checkout", json={"plan": "community", "returnTo": "/dashboard"})
         self.assertEqual(r.status_code, 401)
         self.signup(verify=False)
@@ -431,7 +435,7 @@ class ConfirmTests(StripeBillingBase):
         r = self.checkout("community")
         cs_id = r.json()["id"]
         self.gw.pay_subscription(cs_id, "sub_1", "murmi_community_monthly")
-        other = TestClient(app)
+        other = TestClient(app, base_url=HTTPS_CLIENT)
         self.signup(email="other@example.com", client=other)
         r = other.post("/api/billing/confirm", json={"cs": cs_id})
         self.assertEqual(r.status_code, 403)
@@ -1091,7 +1095,7 @@ class ProgrammeTests(StripeBillingBase):
         return self.client.post("/api/nonprofit/apply", json={**APPLICATION, **over})
 
     def test_nonprofit_apply_once_pending(self):
-        anon = TestClient(app)
+        anon = TestClient(app, base_url=HTTPS_CLIENT)
         self.assertEqual(anon.post("/api/nonprofit/apply", json=APPLICATION).status_code, 401)
         host_id = self.signup()
         self.assertEqual(self.apply(category="hobby").status_code, 400)
@@ -1147,7 +1151,7 @@ class ProgrammeTests(StripeBillingBase):
                              json={"approve": False, "note": ""})
         self.assertEqual(r.status_code, 409)
         # reject path
-        other = TestClient(app)
+        other = TestClient(app, base_url=HTTPS_CLIENT)
         self.signup("two@example.com", client=other)
         other.post("/api/nonprofit/apply", json=APPLICATION)
         app2 = self.client.get("/api/admin/nonprofit", headers=ADMIN).json()["applications"][0]["id"]
@@ -1611,7 +1615,7 @@ class FinalReviewFixTests(StripeBillingBase):
         self.assertEqual(r.status_code, 409)
 
         # A fresh host billed as Partner gets the Organisation allowance by default.
-        other = TestClient(app)
+        other = TestClient(app, base_url=HTTPS_CLIENT)
         other_id = self.signup("two@example.com", client=other)
         r = self.client.post("/api/admin/invoice-subscription", headers=ADMIN,
                              json={"hostId": other_id, "plan": "partner", "daysUntilDue": 14})

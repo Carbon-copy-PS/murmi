@@ -58,6 +58,8 @@
     "micMuted": "你的麥克風已靜音。請在系統設定或瀏覽器中取消靜音，然後再次按下錄音。",
     "cgFailed": "無法產生共識。",
     "cgTimeout": "產生共識逾時，請再試一次。",
+    "synthesisRateLimited_one": "請求過於頻繁，請在 {{count}} 秒後再試。",
+    "synthesisRateLimited_other": "請求過於頻繁，請在 {{count}} 秒後再試。",
     "tensionsFailed": "無法產生分歧點。",
     "tensionsTimeout": "產生分歧點逾時，請再試一次。",
     "recommendationsFailed": "無法產生建議。",

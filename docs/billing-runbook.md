@@ -9,7 +9,7 @@ Operational notes for Murmi's Stripe billing. Everything here is done by an oper
 | `BILLING_MODE` | `off` keeps the open self-host behaviour (no accounts, all features, no metering). `on` requires Postgres and a single backend worker. When unset, billing is on if and only if `STRIPE_SECRET_KEY` is set. |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe access. With `BILLING_MODE` unset, an empty secret key means billing off. |
 | `PUBLIC_BASE_URL` | Return URLs for Checkout and the portal, and links in mails, so it is the frontend's origin (`https://murmi.org` with split hosting, not `https://api.murmi.org`). Also decides whether this is a public deployment. Required when admin or billing is configured, unless `MURMI_LOCAL_DEV=1`. |
-| `CORS_ALLOW_ORIGINS` | Split hosting: the exact frontend origins allowed to call the API with cookies, comma-separated (`https://murmi.org,https://www.murmi.org`). Empty = same-origin only (local dev, single server). Allows the `Content-Type` and `X-Murmi-Admin` headers. Not needed for the Stripe webhook. |
+| `CORS_ALLOW_ORIGINS` | Split hosting: the exact frontend origins allowed to call the API with cookies, comma-separated (`https://murmi.org,https://www.murmi.org`). The `PUBLIC_BASE_URL` origin (plus `www.` for a bare domain) is always allowed too, and startup logs the list (`CORS: credentialed requests allowed from ...`). Both empty = same-origin only (local dev, single server). Entries must be https on a public deployment. Allows the `Content-Type` and `X-Murmi-Admin` headers. Not needed for the Stripe webhook. |
 | `MURMI_LOCAL_DEV` | `1` marks a developer machine: admin or billing may start without `PUBLIC_BASE_URL`, and the server counts as local (no Secure admin cookie, the debit tool and Tools tab on, warnings instead of refusals). A live Stripe key still counts as public. Never set it on a server. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH` (or `ADMIN_PASSWORD`) | The admin account that signs in at `/admin`. See "Admin" below. |
 | `ADMIN_TOKEN` | Optional Bearer secret for scripts calling `/api/admin/*` (formerly typed into `/admin` as the "admin key"; the page no longer uses it). Empty = no Bearer access. With neither this nor an admin email and password, every `/api/admin/*` route answers 404. |
@@ -47,10 +47,10 @@ Also before launch (not checked by startup):
 
 murmi.org runs the frontend on AWS Amplify (`https://murmi.org`) and the backend on EC2 (`https://api.murmi.org`). Billing needs, on top of the checklist above:
 
-- Backend `.env`: `PUBLIC_BASE_URL=https://murmi.org` and `CORS_ALLOW_ORIGINS=https://murmi.org,https://www.murmi.org`. Without the CORS entry the browser blocks every signed-in call (sign-in, dashboard, checkout, confirm, admin).
+- Backend `.env`: `PUBLIC_BASE_URL=https://murmi.org` and `CORS_ALLOW_ORIGINS=https://murmi.org,https://www.murmi.org`. `PUBLIC_BASE_URL` alone already allows `https://murmi.org` and `https://www.murmi.org`, so a forgotten `CORS_ALLOW_ORIGINS` does not break the site; list any other frontend origin (for example a staging host) there. Check the `CORS:` line in the backend log after a restart.
 - Amplify build environment: `VITE_API_ORIGIN=https://api.murmi.org`. Every API call and the room WebSocket go there, with `credentials: 'include'`.
 - Stripe webhook: `https://api.murmi.org/api/stripe/webhook`. Checkout and portal return to `https://murmi.org/...`, where the page calls `https://api.murmi.org/api/billing/confirm`.
-- Cookies are set by `api.murmi.org` (host-only). `murmi.org` and `api.murmi.org` are the same site, so the host cookie (`SameSite=Lax`) and the admin cookie (`SameSite=Strict`, path `/api/admin`) are still sent on those cross-origin requests. The admin cookie is `Secure` on every public deployment; the host cookie is `Secure` when the request is https as uvicorn sees it, so nginx must send `X-Forwarded-Proto` from a trusted address (see "Reverse proxy" below).
+- Cookies are set by `api.murmi.org` (host-only). `murmi.org` and `api.murmi.org` are the same site, so the host cookie (`SameSite=Lax`) and the admin cookie (`SameSite=Strict`, path `/api/admin`) are still sent on those cross-origin requests. Both are `Secure` on every public deployment, decided from configuration rather than `X-Forwarded-Proto`. `ecosystem.config.js` pins `--proxy-headers --forwarded-allow-ips 127.0.0.1` for the client address (see "Reverse proxy" below).
 - `api.murmi.org` is only reached for `/api`, `/ws`, `/r` (proxied by Amplify for link previews) and `/assets`.
 
 ### Express payment methods (Dashboard settings)
@@ -198,6 +198,14 @@ curl -s -X POST localhost:8000/api/admin/debit \
 - A recording that sends no audio for `STREAM_IDLE_TIMEOUT_SECONDS` (default 120) loses its stream; to test grace, start the microphone and debit within that time.
 - The UTC-day spend estimate and the per-account daily cap only count stream debits (raw audio seconds).
 - Undo by resetting the period (`invoice.paid`) or by editing the counters in Postgres; there is no credit endpoint.
+
+## Exports and public results by plan
+
+With billing on, the room's exports follow the plan matrix: the results PDF from Community, and CSV, JSON, raw votes and the transcript download (text and the original-transcript JSON) from Pro and Organisation (an Event Pass session counts as Pro). Participants never get them. With billing off, everything stays available to everyone, as before.
+
+The public report PDF (`/api/public/results/{id}/report.pdf`, the download on a published `/r/` page) is **not** gated by plan, on purpose: Murmi charges for hosting and processing, not for access to collective understanding, so published results and their PDF stay free on every plan.
+
+On-demand synthesis (common ground, recommendations, report) is rate limited per session (1 per 30 seconds per kind, 30 per session) only with billing on. With billing off there is no limit. The room shows the wait time when a request is refused.
 
 ## Retention: enforced deletion
 

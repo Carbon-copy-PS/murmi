@@ -58,6 +58,8 @@
     "micMuted": "Il microfono è disattivato. Riattivalo nelle impostazioni di sistema o nel browser, poi premi di nuovo Registra.",
     "cgFailed": "Impossibile generare un terreno comune.",
     "cgTimeout": "Tempo scaduto nella generazione del terreno comune. Riprova.",
+    "synthesisRateLimited_one": "Richiesta ripetuta troppo presto. Riprova tra {{count}} secondo.",
+    "synthesisRateLimited_other": "Richiesta ripetuta troppo presto. Riprova tra {{count}} secondi.",
     "tensionsFailed": "Impossibile generare le tensioni.",
     "tensionsTimeout": "Tempo scaduto nella generazione delle tensioni. Riprova.",
     "recommendationsFailed": "Impossibile generare le raccomandazioni.",

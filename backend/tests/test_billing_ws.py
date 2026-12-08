@@ -355,6 +355,22 @@ class BillingWebsocketTests(unittest.TestCase):
             self.assertNotEqual(message.get("type"), "rate_limited")
             self.assertNotIn(message.get("type"), BILLING_TYPES)
 
+    def test_synthesis_not_limited_with_billing_off(self):
+        # murmi.org runs billing off: synthesis keeps production's unlimited behaviour.
+        socket = mock.AsyncMock()
+        with mock.patch.dict(os.environ, {"BILLING_MODE": "off"}):
+            for _ in range(SYNTHESIS_MAX_PER_SESSION + 3):
+                self.assertTrue(asyncio.run(main_mod.allow_synthesis(socket, "OFFLIMIT", "common_ground")))
+        socket.send_json.assert_not_awaited()
+
+    def test_rate_limited_reply_with_billing_on(self):
+        socket = mock.AsyncMock()
+        self.assertTrue(asyncio.run(main_mod.allow_synthesis(socket, "ONLIMIT", "report")))
+        self.assertFalse(asyncio.run(main_mod.allow_synthesis(socket, "ONLIMIT", "report")))
+        reply = socket.send_json.await_args.args[0]
+        self.assertEqual((reply["type"], reply["kind"]), ("rate_limited", "report"))
+        self.assertGreater(reply["retryAfterSeconds"], 0)
+
     def test_synthesis_limiter_window_and_session_cap(self):
         now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         limiter = main_mod.SynthesisRateLimiter()

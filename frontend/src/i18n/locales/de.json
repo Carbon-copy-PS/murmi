@@ -58,6 +58,8 @@
     "micMuted": "Dein Mikrofon ist stummgeschaltet. Schalte es in den Systemeinstellungen oder im Browser ein und drücke erneut Aufnahme.",
     "cgFailed": "Gemeinsamer Nenner konnte nicht erstellt werden.",
     "cgTimeout": "Zeitüberschreitung beim Erstellen des gemeinsamen Nenners. Bitte erneut versuchen.",
+    "synthesisRateLimited_one": "Zu schnell erneut angefragt. Bitte in {{count}} Sekunde erneut versuchen.",
+    "synthesisRateLimited_other": "Zu schnell erneut angefragt. Bitte in {{count}} Sekunden erneut versuchen.",
     "tensionsFailed": "Spannungen konnten nicht erstellt werden.",
     "tensionsTimeout": "Zeitüberschreitung beim Erstellen der Spannungen. Bitte erneut versuchen.",
     "recommendationsFailed": "Empfehlungen konnten nicht erstellt werden.",

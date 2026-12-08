@@ -207,7 +207,10 @@ async def _deny_feature(websocket: WebSocket, session, feature: str) -> None:
 
 
 async def allow_synthesis(websocket: WebSocket, session_id: str, kind: str) -> bool:
-    """Per-session synthesis rate limit (not billing info, so any host may be told)."""
+    """Per-session synthesis rate limit with billing on (not billing info, so any host may
+    be told). Billing off keeps production's unlimited synthesis."""
+    if not billing_enabled():
+        return True  # billing off (self-host, murmi.org today): no synthesis limits, as before
     now = datetime.now(timezone.utc)
     if synthesis_limiter.allow(session_id, kind, now):
         return True
@@ -797,6 +800,7 @@ def startup_safety_checks(db_enabled: bool, *, warn: bool = True) -> None:
 async def lifespan(_app: FastAPI):
     purge_task = None
     startup_safety_checks(db.enabled)
+    log_cors_origins()
     try:
         connected = await db.connect()
         if connected:
@@ -853,39 +857,90 @@ CORS_ALLOW_HEADERS = ["Content-Type", "X-Murmi-Admin"]
 CORS_ALLOW_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 
 
-def cors_allow_origins(raw: str | None = None) -> list[str]:
-    """CORS_ALLOW_ORIGINS: comma-separated exact origins (scheme://host[:port]).
-    Empty (the default) adds no CORS headers, so only same-origin pages can call the API:
-    local dev through the Vite proxy and a single-server deploy need nothing here.
+def _exact_origin(origin: str, source: str) -> str:
+    """scheme://host[:port], lower-cased; anything else (wildcards, `null`, paths) refused."""
+    parsed = urlparse(origin)
+    if (
+        origin == "*"
+        or parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or "*" in origin
+        or parsed.path
+        or parsed.params
+        or parsed.query
+        or parsed.fragment
+        or parsed.username
+        or parsed.password
+    ):
+        raise RuntimeError(
+            f"{source} has an invalid entry {origin!r}: list exact origins such as "
+            "https://murmi.org (no wildcard, path or trailing slash)"
+        )
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+
+
+def _is_bare_domain(host: str) -> bool:
+    if _is_local_host(host) or host.startswith("www.") or host.count(".") != 1:
+        return False
+    return not host.replace(".", "").isdigit()
+
+
+def public_base_origins(raw: str | None = None) -> list[str]:
+    """The frontend named by PUBLIC_BASE_URL, plus its www. variant for a bare domain
+    (https://murmi.org -> https://www.murmi.org). It is the trusted frontend by definition,
+    so split hosting keeps working even before CORS_ALLOW_ORIGINS is set. Unset = none."""
+    if raw is None:
+        raw = os.environ.get("PUBLIC_BASE_URL", "")
+    raw = raw.strip()
+    if not raw:
+        return []
+    parsed = urlparse(raw)
+    try:
+        origin = _exact_origin(f"{parsed.scheme}://{parsed.netloc}", "PUBLIC_BASE_URL")
+    except RuntimeError:
+        print(f"WARNING: PUBLIC_BASE_URL {raw!r} is not an http(s) origin; it is not added to CORS")
+        return []
+    origins = [origin]
+    host = (parsed.hostname or "").lower()
+    if _is_bare_domain(host):
+        origins.append(origin.replace("://", "://www.", 1))
+    return origins
+
+
+def cors_allow_origins(raw: str | None = None, public_base_url: str | None = None,
+                       public: bool | None = None) -> list[str]:
+    """Origins allowed to call the API with cookies: PUBLIC_BASE_URL's origin (and its www.
+    variant) plus CORS_ALLOW_ORIGINS (comma-separated exact origins scheme://host[:port]).
+    Both empty adds no CORS headers, so only same-origin pages can call the API: local dev
+    through the Vite proxy and a single server without PUBLIC_BASE_URL need nothing.
+    On a public deployment a CORS_ALLOW_ORIGINS entry must be https (or localhost).
     The Stripe webhook is server-to-server and never depends on CORS."""
     if raw is None:
         raw = os.environ.get("CORS_ALLOW_ORIGINS", "")
-    origins: list[str] = []
+    if public is None:
+        public = is_public_deployment()
+    origins: list[str] = list(public_base_origins(public_base_url))
     for item in raw.split(","):
         origin = item.strip().rstrip("/")
         if not origin:
             continue
-        parsed = urlparse(origin)
-        if (
-            origin == "*"
-            or parsed.scheme not in ("http", "https")
-            or not parsed.hostname
-            or "*" in origin
-            or parsed.path
-            or parsed.params
-            or parsed.query
-            or parsed.fragment
-            or parsed.username
-            or parsed.password
-        ):
+        normalized = _exact_origin(origin, "CORS_ALLOW_ORIGINS")
+        parsed = urlparse(normalized)
+        if public and parsed.scheme != "https" and not _is_local_host(parsed.hostname or ""):
             raise RuntimeError(
-                f"CORS_ALLOW_ORIGINS has an invalid entry {origin!r}: list exact origins such as "
-                "https://murmi.org (no wildcard, path or trailing slash)"
+                f"CORS_ALLOW_ORIGINS entry {origin!r} is not https on a public deployment; "
+                "credentialed CORS must not trust a plain-http origin"
             )
-        normalized = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
         if normalized not in origins:
             origins.append(normalized)
     return origins
+
+
+def log_cors_origins() -> None:
+    if CORS_ALLOWED_ORIGINS:
+        print("CORS: credentialed requests allowed from " + ", ".join(CORS_ALLOWED_ORIGINS))
+    else:
+        print("CORS: same-origin only (set PUBLIC_BASE_URL or CORS_ALLOW_ORIGINS for a separate frontend)")
 
 
 CORS_ALLOWED_ORIGINS = cors_allow_origins()
