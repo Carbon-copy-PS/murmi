@@ -1,11 +1,15 @@
 // Thin client for the organiser account and billing endpoints.
 // Every call resolves to { ok, status, data, code } and never throws.
+// Paths go through apiUrl() because the backend may live on another origin
+// (VITE_API_ORIGIN); credentials: 'include' sends the host cookie there too.
+
+import { apiUrl } from './api-origin'
 
 async function request(method, url, body) {
   try {
-    const res = await fetch(url, {
+    const res = await fetch(apiUrl(url), {
       method,
-      credentials: 'same-origin',
+      credentials: 'include',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })

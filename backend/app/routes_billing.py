@@ -68,6 +68,10 @@ def cookie_host_id(cookies) -> str | None:
 
 
 def set_host_cookie(response: Response, host_id: str, request: Request) -> None:
+    # Host-only cookie for the API host. SameSite=Lax still sends it to api.murmi.org from
+    # https://murmi.org (same site, different origin) on credentialed fetches and sockets.
+    # Secure follows the request scheme: behind nginx on the same machine uvicorn trusts
+    # X-Forwarded-Proto from 127.0.0.1, so https requests set a Secure cookie.
     response.set_cookie(
         COOKIE_NAME,
         accounts.cookie_for(host_id),

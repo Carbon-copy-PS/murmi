@@ -273,6 +273,7 @@ export default function SessionJoin({ onJoin }) {
       if (chosenPass) body.usePassId = chosenPass.id
       const res = await fetch(apiUrl('/api/sessions'), {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
@@ -310,7 +311,7 @@ export default function SessionJoin({ onJoin }) {
     setErrors({})
     setLoading(true)
     try {
-      const res = await fetch(apiUrl(`/api/sessions/${code.trim().toUpperCase()}`))
+      const res = await fetch(apiUrl(`/api/sessions/${code.trim().toUpperCase()}`), { credentials: 'include' })
       if (!res.ok) return setErrors({ code: 'No session found with that code' })
       onJoin(joinPayload(code.trim().toUpperCase()))
     } catch {

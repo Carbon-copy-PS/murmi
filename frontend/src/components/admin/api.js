@@ -1,5 +1,9 @@
 // Admin API: the httpOnly murmi_admin cookie authenticates; X-Murmi-Admin is the CSRF header
 // the backend requires on every cookie-authenticated request that changes state.
+// The backend may be on another origin (VITE_API_ORIGIN), so the cookie needs
+// credentials: 'include' and the backend's CORS must allow this origin and header.
+
+import { apiUrl } from '../../utils/api-origin'
 
 export class AdminError extends Error {
   constructor(code, status, detail) {
@@ -12,7 +16,7 @@ export class AdminError extends Error {
 export async function adminFetch(method, path, body) {
   let res
   try {
-    res = await fetch(`/api/admin${path}`, {
+    res = await fetch(apiUrl(`/api/admin${path}`), {
       method,
       credentials: 'include',
       headers: {

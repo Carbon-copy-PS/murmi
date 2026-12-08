@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BackLink from './BackLink'
+import { apiUrl } from '../../utils/api-origin'
 
 const CATEGORIES = [
   'association',
@@ -25,7 +26,7 @@ export default function NonprofitForm() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/nonprofit/application')
+    fetch(apiUrl('/api/nonprofit/application'), { credentials: 'include' })
       .then(async (res) => {
         if (res.status === 401) return cancelled || setStatus('anonymous')
         const data = await res.json()
@@ -59,8 +60,9 @@ export default function NonprofitForm() {
     setFieldError('')
     setBusy(true)
     try {
-      const res = await fetch('/api/nonprofit/apply', {
+      const res = await fetch(apiUrl('/api/nonprofit/apply'), {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(values),
       })

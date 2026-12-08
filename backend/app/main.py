@@ -845,14 +845,59 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Murmi", lifespan=lifespan)
 app.include_router(billing_router)
 
-# Never add allow_credentials=True here: with allow_origins=["*"] it would let any site
-# make credentialed calls (the host and admin cookies rely on CORS refusing them).
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Split hosting: the frontend (e.g. https://murmi.org on Amplify) calls this backend
+# (https://api.murmi.org) cross-origin with the host and admin cookies, so CORS lists the
+# exact frontend origins and allows credentials. Never a wildcard: with credentials it
+# would let any site act with an organiser's or admin's cookie.
+CORS_ALLOW_HEADERS = ["Content-Type", "X-Murmi-Admin"]
+CORS_ALLOW_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+
+
+def cors_allow_origins(raw: str | None = None) -> list[str]:
+    """CORS_ALLOW_ORIGINS: comma-separated exact origins (scheme://host[:port]).
+    Empty (the default) adds no CORS headers, so only same-origin pages can call the API:
+    local dev through the Vite proxy and a single-server deploy need nothing here.
+    The Stripe webhook is server-to-server and never depends on CORS."""
+    if raw is None:
+        raw = os.environ.get("CORS_ALLOW_ORIGINS", "")
+    origins: list[str] = []
+    for item in raw.split(","):
+        origin = item.strip().rstrip("/")
+        if not origin:
+            continue
+        parsed = urlparse(origin)
+        if (
+            origin == "*"
+            or parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or "*" in origin
+            or parsed.path
+            or parsed.params
+            or parsed.query
+            or parsed.fragment
+            or parsed.username
+            or parsed.password
+        ):
+            raise RuntimeError(
+                f"CORS_ALLOW_ORIGINS has an invalid entry {origin!r}: list exact origins such as "
+                "https://murmi.org (no wildcard, path or trailing slash)"
+            )
+        normalized = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+        if normalized not in origins:
+            origins.append(normalized)
+    return origins
+
+
+CORS_ALLOWED_ORIGINS = cors_allow_origins()
+if CORS_ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ALLOWED_ORIGINS,
+        allow_credentials=True,
+        allow_methods=CORS_ALLOW_METHODS,
+        allow_headers=CORS_ALLOW_HEADERS,
+        max_age=600,
+    )
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 realtime_sessions: dict[tuple[str, str], RealtimeTranscriptionSession] = {}

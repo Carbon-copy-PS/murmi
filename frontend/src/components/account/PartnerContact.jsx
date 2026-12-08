@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BackLink from './BackLink'
+import { apiUrl } from '../../utils/api-origin'
 import { loadTurnstile, preconnectTurnstile } from '../../utils/turnstile'
 
 const INTERESTS = ['protocol', 'sponsored_feature', 'facilitation', 'self_hosting', 'sla', 'ai_hours']
@@ -19,7 +20,7 @@ export default function PartnerContact({ defaultInterest = 'protocol' }) {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/billing/config')
+    fetch(apiUrl('/api/billing/config'), { credentials: 'include' })
       .then((res) => res.json())
       .then((data) => {
         if (!cancelled) setSiteKey(data?.turnstileSiteKey || '')
@@ -60,8 +61,9 @@ export default function PartnerContact({ defaultInterest = 'protocol' }) {
     setError('')
     setBusy(true)
     try {
-      const res = await fetch('/api/partner/contact', {
+      const res = await fetch(apiUrl('/api/partner/contact'), {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...values, turnstileToken: token || null }),
       })
