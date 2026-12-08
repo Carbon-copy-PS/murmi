@@ -2801,6 +2801,9 @@ if FRONTEND_DIST.is_dir():
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
+        # Unknown API/WebSocket paths are a 404, never the web app's HTML.
+        if full_path == "api" or full_path.startswith(("api/", "ws/")):
+            raise HTTPException(status_code=404, detail={"code": "not_found"})
         candidate = (FRONTEND_DIST / full_path).resolve()
         if (
             full_path
