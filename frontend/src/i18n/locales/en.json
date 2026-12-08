@@ -10,7 +10,8 @@
     "disagree": "Disagree",
     "neutral": "Neutral",
     "stronglyAgree": "Strongly agree",
-    "stronglyDisagree": "Strongly disagree"
+    "stronglyDisagree": "Strongly disagree",
+    "back": "Back"
   },
   "room": {
     "status": {
@@ -222,6 +223,8 @@
     "json": "JSON",
     "copied": "Copied ✓",
     "copySummary": "Copy summary",
+    "lockedPdf": "PDF report export is included from the Community plan.",
+    "lockedData": "CSV, JSON and vote exports are included in Pro and Organisation.",
     "sessionResults": "Session Results",
     "downloaded": "Downloaded",
     "untitled": "Untitled session",
@@ -575,5 +578,707 @@
     "finishTitle": "You're all set 🎉",
     "finishDesc_host": "That's the tour. Start recording whenever you're ready — the session builds itself from the conversation.",
     "finishDesc_guest": "That's it! Jump in, vote on the statements, and add your own points anytime."
+  },
+  "plans": {
+    "changePlan": "Change plan",
+    "usage": "{{plan}} · {{minutes}} min left",
+    "roomFull": "This room is full.",
+    "sessionMissing": "That session could not be found.",
+    "limits": {
+      "allowance_exhausted": "Your discussion time has been used.",
+      "email_unverified": "Confirm your email to use AI features.",
+      "no_owner": "AI features are not available in this session.",
+      "generic": "AI features are paused for this session."
+    },
+    "locked": {
+      "common_ground": "AI common ground is on the {{plan}} plan.",
+      "recommendations": "Another tension pass is on the {{plan}} plan.",
+      "report_regenerate": "Regenerating the report is on the {{plan}} plan.",
+      "public_results": "A public results page is on the {{plan}} plan.",
+      "host_seats": "Extra hosts are on the {{plan}} plan.",
+      "voting_lifetime": "A longer voting window is on the {{plan}} plan.",
+      "feature": "This is on the {{plan}} plan."
+    }
+  },
+  "nonprofit": {
+    "title": "Nonprofit and research programme",
+    "lead": "Nonprofit, school or research project? Get 50% off.",
+    "review": "Applications are reviewed manually within a few working days.",
+    "scope": "The discount applies to Community, Pro and Organisation for one year. It does not apply to the Event Pass.",
+    "orgName": "Organisation name",
+    "registry": "Registry entry or website",
+    "intendedUse": "How will you use Murmi?",
+    "category": "Type of organisation",
+    "categories": {
+      "association": "Association",
+      "foundation": "Foundation",
+      "school": "School",
+      "university": "University",
+      "citizen_assembly": "Citizens' assembly",
+      "participatory_democracy": "Participatory democracy",
+      "research": "Research project"
+    },
+    "submit": "Send application",
+    "submitting": "Sending…",
+    "pendingTitle": "Application received",
+    "pendingBody": "We will email you once it has been reviewed. You do not need to do anything else.",
+    "approvedUntil": "Your discount is approved until {{date}}.",
+    "renewHint": "You can re-confirm your details below to keep it for another year.",
+    "signIn": "Sign in to apply for the programme.",
+    "signInLink": "Go to the dashboard",
+    "checking": "Checking your account…",
+    "errors": {
+      "application_pending": "You already have an application under review.",
+      "invalid_application": "Please check the highlighted details and try again.",
+      "auth_required": "Sign in to apply.",
+      "network": "Could not reach the server. Try again."
+    }
+  },
+  "partner": {
+    "title": "Partner with Murmi",
+    "lead": "Tell us what you have in mind and we will get back to you by email.",
+    "name": "Your name",
+    "org": "Organisation",
+    "email": "Email",
+    "message": "Message",
+    "interest": "What are you interested in?",
+    "interests": {
+      "protocol": "Protocol",
+      "sponsored_feature": "Sponsored feature",
+      "facilitation": "Facilitation",
+      "self_hosting": "Self-hosting",
+      "sla": "Service level agreement",
+      "ai_hours": "AI discussion hours"
+    },
+    "submit": "Send message",
+    "sending": "Sending…",
+    "sentTitle": "Message sent",
+    "sentBody": "Thank you. We will reply by email.",
+    "errors": {
+      "turnstile_failed": "The spam check failed. Reload the page and try again.",
+      "invalid_contact": "Please check your details and try again.",
+      "too_many_requests": "Too many messages from this connection. Try again later.",
+      "network": "Could not reach the server. Try again."
+    }
+  },
+  "admin": {
+    "title": "Admin",
+    "loading": "Loading…",
+    "refresh": "Refresh",
+    "signedInAs": "Signed in as {{email}}",
+    "signOut": "Sign out",
+    "yes": "Yes",
+    "no": "No",
+    "login": {
+      "title": "Admin sign-in",
+      "lead": "For the Murmi team only.",
+      "email": "Email",
+      "password": "Password",
+      "show": "Show password",
+      "hide": "Hide password",
+      "submit": "Sign in",
+      "submitting": "Signing in…",
+      "error": "The email or password is not correct.",
+      "throttled": "Too many attempts. Wait 15 minutes, then try again.",
+      "unavailable": "Admin sign-in is not set up on this server."
+    },
+    "tabs": {
+      "overview": "Overview",
+      "accounts": "Accounts",
+      "applications": "Nonprofit applications",
+      "tools": "Tools"
+    },
+    "overview": {
+      "updated": "Updated {{time}}",
+      "accounts": "Accounts",
+      "verified": "{{count}} verified",
+      "paying": "Paying subscriptions",
+      "customPriced": "{{count}} with a custom price (not in MRR)",
+      "mrr": "Estimated MRR",
+      "mrrHint": "List prices, yearly ÷ 12, nonprofit discount applied, before VAT",
+      "minutesUsed": "Minutes used this period",
+      "trials": "Free accounts with trial time left",
+      "pendingNonprofit": "Pending nonprofit applications",
+      "passes": "Active event passes",
+      "sessions7": "Sessions created, last 7 days",
+      "sessions30": "Sessions created, last 30 days",
+      "liveRooms": "Live rooms now",
+      "recording": "{{count}} recording",
+      "byPlan": "Accounts by plan",
+      "byStatus": "Accounts by subscription status",
+      "billingMode": "Billing is {{mode}}.",
+      "billing_on": "on",
+      "billing_off": "off"
+    },
+    "plans": {
+      "free": "Free",
+      "community": "Community",
+      "pro": "Pro",
+      "organisation": "Organisation",
+      "event_pass": "Event Pass",
+      "partner": "Partner"
+    },
+    "statuses": {
+      "none": "No subscription",
+      "active": "Active",
+      "trialing": "Trialing",
+      "past_due": "Past due",
+      "canceled": "Cancelled",
+      "incomplete": "Incomplete",
+      "incomplete_expired": "Expired",
+      "unpaid": "Unpaid",
+      "paused": "Paused"
+    },
+    "nonprofitStatuses": {
+      "none": "None",
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "expired": "Expired"
+    },
+    "sources": {
+      "subscription": "Plan allowance",
+      "trial": "Free trial",
+      "pass": "Event Pass",
+      "grace": "Grace time",
+      "unmetered": "Unmetered",
+      "unknown": "Other"
+    },
+    "accounts": {
+      "total": "{{count}} in total",
+      "search": "Search",
+      "searchPlaceholder": "Email or account id",
+      "plan": "Plan",
+      "status": "Status",
+      "any": "Any",
+      "email": "Email",
+      "minutes": "Minutes",
+      "minutesValue": "{{used}} / {{allowance}} min",
+      "periodEnd": "Period ends",
+      "trial": "Trial min left",
+      "nonprofit": "Nonprofit",
+      "created": "Created",
+      "unverified": "Unverified",
+      "verified": "Email confirmed",
+      "empty": "No accounts match.",
+      "prev": "Previous",
+      "next": "Next",
+      "page": "Page {{page}} of {{pages}}"
+    },
+    "detail": {
+      "title": "Account",
+      "close": "Close",
+      "hostId": "Account id",
+      "minutesLeft": "Minutes left",
+      "interval": "Billing interval",
+      "interval_monthly": "Monthly",
+      "interval_yearly": "Yearly",
+      "cancels": "Cancels at period end",
+      "pastDue": "Past due since",
+      "stripeCustomer": "Stripe customer",
+      "stripeSubscription": "Stripe subscription",
+      "sessions": "Recent sessions",
+      "noSessions": "No sessions yet.",
+      "session": "Session",
+      "expires": "Deleted on",
+      "billed": "Billed",
+      "live": "Live",
+      "recording": "Recording",
+      "never": "Kept",
+      "minutesShort": "{{value}} min",
+      "usage": "Usage, last 30 days",
+      "usageNone": "No usage recorded.",
+      "passes": "Event passes",
+      "refunded": "Refunded",
+      "invoicesNote": "Invoices are in the Stripe Dashboard.",
+      "actions": "Actions"
+    },
+    "pendingTitle": "Pending nonprofit applications",
+    "none": "No applications are waiting.",
+    "approve": "Approve",
+    "reject": "Reject",
+    "note": "Note to the organiser (optional)",
+    "decided": "Decision saved.",
+    "invoiceTitle": "Invoice subscription",
+    "hostId": "Host id",
+    "plan": "Plan",
+    "daysUntilDue": "Days until due",
+    "invoiceCreate": "Create invoice subscription",
+    "invoiceCreated": "Created. Invoice {{invoice}}.",
+    "markPaidTitle": "Mark an invoice as paid",
+    "invoiceId": "Stripe invoice id",
+    "markPaid": "Mark as paid",
+    "markedPaid": "Invoice marked as paid.",
+    "partnerTitle": "Partner plan",
+    "minutes": "Minutes per month",
+    "byok": "Brings their own AI key",
+    "partnerSave": "Set partner plan",
+    "partnerSaved": "Partner plan saved.",
+    "conflictTitle": "This account already has a subscription",
+    "conflictBody": "Current plan: {{plan}} ({{status}}). Reference: {{reference}}.",
+    "conflictManual": "manual plan, not billed through Stripe",
+    "conflictWarning": "Replacing it cancels the current subscription now, with a prorated credit to the customer, and then creates the new one.",
+    "conflictConfirm": "Replace subscription",
+    "conflictCancel": "Keep current subscription",
+    "conflictKept": "Nothing changed. The current subscription is kept.",
+    "decidedTitle": "Decided applications",
+    "organisation": "Organisation",
+    "reviewed": "Reviewed",
+    "tools": {
+      "lead": "Test tools. Hidden on public deployments.",
+      "debitTitle": "Use up discussion time",
+      "debitLead": "Debits an account as if Murmi had been listening. With a live recording, it goes through that room (80% warning, grace, pause).",
+      "seconds": "Seconds",
+      "debit": "Debit",
+      "debited": "Done ({{mode}}). Status: {{status}}. Minutes left: {{minutes}}.",
+      "mode_stream": "live room",
+      "mode_account": "account"
+    },
+    "errors": {
+      "not_found": "Not found.",
+      "host_not_found": "No host with that id.",
+      "failed": "That did not work. Check the details and try again.",
+      "network": "Could not reach the server. Try again.",
+      "existing_subscription": "This account already has a subscription. Confirm below to replace it.",
+      "replacement_failed": "The previous subscription was cancelled, but the new one could not be created: the customer has no subscription now. Ops have been alerted. Try again or create it in the Stripe Dashboard.",
+      "admin_unauthorized": "Your admin session has ended. Sign in again.",
+      "admin_csrf": "The request was refused. Reload the page and try again.",
+      "already_decided": "This application has already been decided.",
+      "invalid_request": "Some values are not valid.",
+      "billing_off": "Billing is off on this server.",
+      "billing_unavailable": "Stripe is not configured on this server.",
+      "too_many_attempts": "Too many attempts. Wait 15 minutes, then try again."
+    },
+    "pager": {
+      "range": "Showing {{from}}–{{to}} of {{total}}",
+      "perPage": "Per page"
+    }
+  },
+  "nav": {
+    "label": "Main",
+    "home": "Home",
+    "about": "About",
+    "pricing": "Pricing",
+    "host": "Host a session"
+  },
+  "home": {
+    "pricingLine": "Start free. Upgrade as your conversations grow."
+  },
+  "host": {
+    "authLead": "Create a free organiser account to host. People who join with a code never need one.",
+    "createLead": "Set up the room, then share the code. Anyone with the code can join.",
+    "checking": "Checking your account…",
+    "signedInAs": "Signed in as {{email}}.",
+    "dashboard": "Your account"
+  },
+  "auth": {
+    "switchLabel": "Organiser account",
+    "signup": "Create account",
+    "login": "Sign in",
+    "email": "Email",
+    "password": "Password",
+    "newPassword": "New password",
+    "passwordHint": "At least 8 characters.",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "forgotLink": "Forgot password?",
+    "forgotTitle": "Reset your password",
+    "forgotLead": "Enter your email and we will send you a link to choose a new password.",
+    "forgotSubmit": "Send reset link",
+    "forgotSent": "If an account exists for that email, a reset link is on its way. Check your inbox.",
+    "backToLogin": "Back to sign in",
+    "working": "Working…",
+    "checkEmailTitle": "Check your email",
+    "checkEmailBody": "We sent a confirmation link to {{email}}. Open it to start hosting. This window continues on its own once you have confirmed.",
+    "resend": "Resend email",
+    "resent": "Sent again. Check your inbox and spam folder.",
+    "checkAgain": "I have confirmed my email",
+    "notYet": "Not confirmed yet. Open the link in the email first.",
+    "useOther": "Use a different email",
+    "verifying": "Confirming your email…",
+    "verified": "Email confirmed. Taking you to hosting…",
+    "verifyFailedTitle": "This link did not work",
+    "verifyFailedHelp": "Sign in and choose “Resend email” to get a new link.",
+    "backToHosting": "Go to hosting",
+    "resetTitle": "Choose a new password",
+    "resetLead": "Enter a new password for your organiser account.",
+    "resetSubmit": "Save password",
+    "resetDoneTitle": "Password updated",
+    "resetDone": "You are signed in with your new password.",
+    "errors": {
+      "invalid_email": "Enter a valid email address.",
+      "weak_password": "Use at least 8 characters.",
+      "password_too_long": "That password is too long.",
+      "email_taken": "That email already has an account. Sign in instead.",
+      "invalid_credentials": "Email or password is incorrect.",
+      "captcha_failed": "The security check did not pass. Try again.",
+      "signup_throttled": "Too many sign-ups from this network today. Try again later.",
+      "too_many_attempts": "Too many attempts. Wait a few minutes and try again.",
+      "too_many_requests": "Too many requests. Wait a little and try again.",
+      "link_invalid": "This link is not valid or has already been used.",
+      "link_expired": "This link has expired.",
+      "auth_required": "Sign in to continue.",
+      "email_unverified": "Confirm your email address first.",
+      "network": "Could not reach the server. Try again.",
+      "unknown": "Something went wrong. Try again."
+    }
+  },
+  "pricing": {
+    "documentTitle": "Pricing — Murmi",
+    "kicker": "Pricing",
+    "title": "Pay for discussion time, not for seats",
+    "lead": "Participants always join free, without an account. Organisers pay for AI-powered discussion time and professional hosting features.",
+    "plansLabel": "Plans",
+    "interval": {
+      "label": "Billing interval",
+      "month": "Monthly",
+      "year": "Yearly"
+    },
+    "recommended": "Recommended",
+    "current": "Current plan",
+    "perMonth": "/ month",
+    "perYear": "/ year",
+    "yearlyNote": "Billed yearly. Save {{percent}}%.",
+    "forever": "no card needed",
+    "oneTime": "one-time",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "allowanceOnce": "of AI-powered discussion time, once",
+    "allowanceMonth": "of AI-powered discussion time per month",
+    "usageExplainer": "You use discussion time while Murmi is listening. Each room counts separately.",
+    "nonprofit": "Nonprofit, school or research project? Get 50% off.",
+    "cta": {
+      "free": "Start free",
+      "host": "Host a session",
+      "choose": "Choose {{plan}}",
+      "manage": "Manage plan",
+      "working": "Opening checkout…"
+    },
+    "plans": {
+      "free": {
+        "name": "Free",
+        "who": "Try Murmi in one real session.",
+        "includes": "Included in every plan",
+        "features": [
+          "Live captions, claim cards and anonymous voting",
+          "Opinion groups and common-ground drafts",
+          "Session report, kept for 48 hours",
+          "Unlimited participants, no account for them"
+        ]
+      },
+      "community": {
+        "name": "Community",
+        "who": "Solo facilitators and local groups.",
+        "includes": "Everything in Free, plus",
+        "features": [
+          "Sessions and reports kept for 90 days",
+          "Report export as PDF",
+          "Big-screen presenter mode",
+          "Custom common-ground instructions"
+        ]
+      },
+      "pro": {
+        "name": "Pro",
+        "who": "Professional facilitators and co-hosted workshops.",
+        "includes": "Everything in Community, plus",
+        "features": [
+          "Co-hosts with mic handover",
+          "Facilitator review before voting",
+          "Transcript, votes and data export",
+          "Enhanced analysis",
+          "Unlimited session retention"
+        ]
+      },
+      "organisation": {
+        "name": "Organisation",
+        "who": "Teams, councils and institutions running parallel rooms.",
+        "includes": "Everything in Pro, plus",
+        "features": [
+          "Parallel rooms with cross-room synthesis",
+          "Team workspace with several organiser seats",
+          "Research export and audit log",
+          "Pay by invoice, DPA and priority support"
+        ]
+      }
+    },
+    "eventPass": {
+      "name": "Event Pass",
+      "allowance": "of AI-powered discussion time, valid {{days}} days.",
+      "who": "Pro features for one event, without a subscription.",
+      "cta": "Buy Event Pass"
+    },
+    "partner": {
+      "name": "Partner",
+      "price": "Contact us",
+      "who": "Research projects, custom protocols and sponsored features, quoted per project.",
+      "cta": "Contact us",
+      "features": [
+        "Custom workshop protocols",
+        "Sponsored feature development, released as open source",
+        "On-site or remote facilitation support",
+        "Self-hosting setup and maintenance",
+        "Service-level agreements and custom data handling",
+        "AI-powered discussion time in bundles at a negotiated rate"
+      ]
+    },
+    "auth": {
+      "title": "Continue with {{plan}}",
+      "lead": "Sign up or sign in and confirm your email. We then take you straight to checkout."
+    },
+    "compare": {
+      "title": "Compare plans",
+      "show": "Show all features",
+      "hide": "Hide features",
+      "feature": "Feature",
+      "included": "Included",
+      "notIncluded": "Not included",
+      "groups": {
+        "core": "Discussion",
+        "hosting": "Hosting and exports",
+        "teams": "Teams and organisations",
+        "analysis": "Analysis quality"
+      },
+      "rows": {
+        "discussionTime": "AI-powered discussion time",
+        "participants": "Participants",
+        "captions": "Live captions, claim cards, anonymous voting",
+        "opinionGroups": "Opinion groups, common-ground drafts, session report",
+        "uiLanguages": "UI languages (EN, DE, FR, IT, Traditional Chinese)",
+        "customCg": "Custom common-ground instructions",
+        "retention": "Session and report retention",
+        "history": "Organiser account and session history",
+        "pdfExport": "Report export (PDF)",
+        "dataExport": "Transcript, votes and data export (JSON, CSV)",
+        "presenter": "Big-screen / presenter mode",
+        "cohosts": "Co-hosts: co-facilitator controls rounds and reports, mic handover",
+        "review": "Facilitator review: approve or edit cards before voting",
+        "templates": "Session templates",
+        "branding": "Murmi branding on reports",
+        "workspace": "Team workspace with multiple organiser seats",
+        "parallelRooms": "Parallel rooms / breakouts with cross-room synthesis",
+        "workshop": "Workshop structure: modules, consent forms",
+        "research": "Research export (Polis-compatible) and audit log",
+        "invoice": "Data processing agreement, pay by invoice / QR-bill",
+        "support": "Priority support",
+        "standard": "Standard analysis",
+        "enhanced": "Enhanced analysis (counts 2×)",
+        "transcription": "Transcription model choice (e.g. for dialects)",
+        "byok": "Bring your own key or provider (Partner)"
+      },
+      "values": {
+        "unlimited": "Unlimited",
+        "unlimitedArchive": "Unlimited + archive",
+        "hours": "{{count}} h",
+        "days": "{{count}} days",
+        "once": "{{amount}} once",
+        "perMonth": "{{amount}} / month",
+        "branding_shown": "Shown",
+        "branding_removed": "Removed",
+        "branding_own_logo": "Own logo"
+      }
+    },
+    "faq": {
+      "title": "Questions",
+      "time": {
+        "q": "What counts as discussion time?",
+        "a": "The clock runs only while the host's microphone is recording, not while a session is merely open. Two rooms recording for one hour use two hours. Voting, browsing results and reading reports are free. Paid allowances reset monthly and unused time does not roll over."
+      },
+      "enhanced": {
+        "q": "What is Enhanced analysis?",
+        "a": "Enhanced analysis is coming to Pro and Organisation. You will be able to switch a session to a stronger model for claims and synthesis. Enhanced minutes will count double against your allowance, so minutes stay the only unit you see."
+      },
+      "parallel": {
+        "q": "Can I run parallel rooms?",
+        "a": "Organisation will let you run breakout rooms side by side and bring them together in a cross-room synthesis. Each room will use its own discussion time."
+      },
+      "cancel": {
+        "q": "How do I cancel?",
+        "a": "Cancel, upgrade or downgrade any time in the billing portal. Your plan stays active until the end of the period you paid for. There are no automatic overage charges: when your time runs out during a live session, a short grace period lets you finish, then AI processing pauses while voting keeps working."
+      },
+      "participants": {
+        "q": "Do participants pay or need an account?",
+        "a": "No. Participants always join free with a code, without an account, and never see prices, limits or plan names. There is no cap on the number of participants."
+      },
+      "audio": {
+        "q": "Where is audio processed?",
+        "a": "Murmi uses the OpenAI API for transcription and analysis, so audio and transcripts are processed by OpenAI, including outside Switzerland and the EEA. OpenAI does not use this data to train its models. Sessions and reports are kept for your plan's retention period.",
+        "privacy": "Privacy policy",
+        "dpa": "Data processing agreement"
+      }
+    },
+    "notes": {
+      "currency": "Prices in Swiss francs (CHF).",
+      "reset": "Paid allowances reset monthly; unused time does not roll over. No automatic overage charges.",
+      "vat": "Prices include VAT.",
+      "provisional": "Prices are provisional."
+    },
+    "errors": {
+      "load": "Could not load plans. Refresh to try again.",
+      "billing_not_configured": "Payments are not available on this server.",
+      "payment_provider_error": "The payment provider did not respond. Try again.",
+      "invalid_plan": "That plan is not available.",
+      "no_billing_account": "There is no billing account yet. Choose a paid plan first.",
+      "checkout_completed": "That payment already went through. Refresh the page.",
+      "auth_required": "Sign in to continue.",
+      "email_unverified": "Confirm your email address first.",
+      "network": "Could not reach the server. Try again.",
+      "unknown": "Something went wrong. Try again.",
+      "existing_subscription": "Your plan is set up for you by the Murmi team, so it cannot be changed here. Contact us to change it."
+    }
+  },
+  "dashboard": {
+    "yourPlan": "Your plan",
+    "minutesLeft": "of AI-powered discussion time left",
+    "seePlans": "See plans",
+    "logout": "Sign out",
+    "documentTitle": "Dashboard — Murmi",
+    "signInTitle": "Sign in to your dashboard",
+    "signInLead": "See your plan, discussion time and past sessions.",
+    "kicker": "Organiser",
+    "title": "Dashboard",
+    "pastDue": {
+      "title": "Your last payment did not go through",
+      "text_one": "Update your payment method within {{count}} day to keep your plan.",
+      "text_other": "Update your payment method within {{count}} days to keep your plan.",
+      "cta": "Update payment method"
+    },
+    "usedTrial": "{{used}} of {{allowance}} free minutes used",
+    "usedPeriod": "{{used}} of {{allowance}} min used this period",
+    "renewsOn": "Renews on {{date}}. Unused time does not roll over.",
+    "endsOn": "Ends on {{date}}. You then move to the Free plan.",
+    "freeOnce": "The free allowance is given once per organiser.",
+    "pendingChange": "Changes to {{plan}} on {{date}}.",
+    "retention_one": "Sessions are kept for {{count}} day.",
+    "retention_other": "Sessions are kept for {{count}} days.",
+    "manageBilling": "Manage billing",
+    "passes": {
+      "title": "Event Passes",
+      "row": "{{left}} · valid until {{date}}",
+      "hint": "Choose the pass when you create a session."
+    },
+    "nonprofit": {
+      "title": "Nonprofit and research programme",
+      "approved": "Your 50% discount is active.",
+      "approvedUntil": "Your 50% discount is active until {{date}}.",
+      "pending": "Your application is being reviewed.",
+      "rejected": "Your last application was not approved.",
+      "badgeApproved": "Active",
+      "badgePending": "In review"
+    },
+    "history": {
+      "title": "Sessions",
+      "showArchived": "Show archived ({{count}})",
+      "empty": "No sessions yet.",
+      "untitled": "Untitled session",
+      "minutes_one": "{{count}} min of discussion time",
+      "minutes_other": "{{count}} min of discussion time",
+      "participants_one": "{{count}} participant",
+      "participants_other": "{{count}} participants",
+      "archived": "Archived",
+      "expired": "Expired",
+      "open": "Open",
+      "archive": "Archive",
+      "unarchive": "Restore",
+      "archiveLocked": "Archiving is included in the Organisation plan.",
+      "hostName": "Host",
+      "emptyLead": "Start a room, share the code, and your sessions will appear here.",
+      "emptyCta": "Host your first session"
+    },
+    "organisation": {
+      "title": "Organisation",
+      "dpa": "Data processing agreement (DPA)",
+      "support": "Priority support"
+    },
+    "account": {
+      "title": "Account",
+      "deleteHint": "Deleting your account cancels any subscription and signs you out. This cannot be undone.",
+      "delete": "Delete account",
+      "confirmTitle": "Delete your account?",
+      "confirmText": "Your subscription is cancelled and your sign-in is removed. This cannot be undone."
+    },
+    "stats": {
+      "label": "At a glance",
+      "timeLeft": "Discussion time left",
+      "sessions_one": "Session hosted",
+      "sessions_other": "Sessions hosted",
+      "participants_one": "Participant reached",
+      "participants_other": "Participants reached",
+      "minutes_one": "Minute of discussion",
+      "minutes_other": "Minutes of discussion",
+      "usedPct": "{{pct}}% of your discussion time used"
+    },
+    "upsell": {
+      "title": "Need more time?",
+      "text": "Community gives you 3 h every month for CHF 12."
+    }
+  },
+  "billing": {
+    "time": {
+      "hoursMinutesLeft": "{{h}} h {{m}} min left",
+      "hoursLeft": "{{h}} h left",
+      "minutesLeft": "{{m}} min left"
+    },
+    "meter": {
+      "pass": "Event Pass · {{time}}",
+      "pastDue_one": "Payment issue — {{count}} day left",
+      "pastDue_other": "Payment issue — {{count}} days left"
+    },
+    "aiPaused": "AI paused",
+    "banner": {
+      "warn80": "You have used 80% of your AI-powered discussion time ({{left}}).",
+      "dismiss": "Dismiss",
+      "grace": "You're over your discussion time. Murmi will keep listening for up to 20 more minutes so you can finish.",
+      "graceLeft": "{{time}} of extra listening left",
+      "paused": "AI is paused. Voting and existing cards keep working."
+    },
+    "upgrade": {
+      "cta": "Upgrade",
+      "title": "Get more discussion time",
+      "titleLow": "Add discussion time",
+      "titlePaused": "Your discussion time is used up",
+      "titleFeature": "This feature is on a paid plan",
+      "leadPaused": "AI is paused. Voting and existing cards keep working. Choose a plan and come straight back to this room.",
+      "leadFeature": "Choose a plan to unlock it. You come straight back afterwards.",
+      "perMonth": "{{time}} per month",
+      "passMeta": "{{time}}, valid {{days}} days",
+      "passNextSession": "For your next session: a pass funds the rooms you start with it.",
+      "choose": "Choose",
+      "manage": "Manage",
+      "compare": "Compare all plans",
+      "keepVoting": "Keep voting without AI",
+      "notNow": "Not now"
+    },
+    "prestart": {
+      "title": "Low on discussion time",
+      "titleNone": "No discussion time left",
+      "low": "You have {{left}} of AI-powered discussion time. When it runs out, Murmi stops listening; voting keeps working.",
+      "none": "Murmi will not listen or create new cards in this session. Voting and existing cards keep working.",
+      "continue": "Continue anyway"
+    },
+    "checkout": {
+      "successRoom": "Discussion time added — you can restart the microphone.",
+      "success": "Thank you — your purchase is active.",
+      "pending": "Your payment is being confirmed. Your plan updates in a moment.",
+      "cancelled": "Checkout cancelled. Nothing was charged."
+    },
+    "limits": {
+      "daily_cap": "This account has reached Murmi's daily safety limit, so listening is paused until tomorrow, when it resets. Voting and existing cards keep working.",
+      "email_unverified": "Confirm your email to use AI features.",
+      "no_owner": "AI features are not available in this session.",
+      "global_spend_limit": "AI listening is briefly unavailable. Voting keeps working; try again later.",
+      "concurrent_streams": "Another of your rooms is already listening. Stop it there first, or upgrade for parallel rooms.",
+      "rate_limited": "Please wait a moment before asking again.",
+      "generic": "AI features are paused for this session."
+    },
+    "locked": {
+      "cgInstructions": "Custom common-ground instructions are included from the Community plan.",
+      "cohosts": "Co-hosts are included from the Pro plan.",
+      "generic": "This is included in a paid plan."
+    },
+    "create": {
+      "source": "Use discussion time from",
+      "sourcePlan": "Your plan ({{left}})",
+      "sourcePass": "Event Pass ({{left}}, until {{date}})"
+    }
   }
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -14,6 +15,13 @@ from .languages import LANGUAGE_LABELS
 from .model_routing import model_request, model_client_options, generation_metadata
 from .opinion_themes import MAX_THEME_DESCRIPTION_CHARS, common_ground_group_analysis, validate_themes
 from .report_contract import REPORT_FORMAT_VERSION, REPORT_NARRATIVE_VERSION
+from .plans import LlmUsage, estimate_text_tokens
+
+DEFAULT_ANALYSIS_MODEL = "gpt-4o-mini"
+
+_usage_bucket: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "murmi_llm_usage", default=None
+)
 
 SYSTEM_PROMPT = """You are a discussion analyst. You extract substantive claims from a room transcript that participants could agree or disagree with.
 
@@ -591,6 +599,45 @@ class AnalysisService:
         if self._mock:
             print("AnalysisService: no API key found, using mock statements")
 
+    def begin_usage(self):
+        return _usage_bucket.set([])
+
+    def end_usage(self, token) -> list[LlmUsage]:
+        bucket = _usage_bucket.get()
+        _usage_bucket.reset(token)
+        return list(bucket or [])
+
+    def _note_chat_usage(self, response) -> None:
+        bucket = _usage_bucket.get()
+        if bucket is None:
+            return
+        model = getattr(response, "model", None)
+        if not isinstance(model, str) or not model:
+            model = DEFAULT_ANALYSIS_MODEL
+        usage = getattr(response, "usage", None)
+
+        def _field(name):
+            raw = getattr(usage, name, None) if usage is not None else None
+            if raw is None and isinstance(usage, dict):
+                raw = usage.get(name)
+            return int(raw) if isinstance(raw, (int, float)) and raw else 0
+
+        prompt_tokens = _field("prompt_tokens")
+        completion_tokens = _field("completion_tokens")
+        if not prompt_tokens and not completion_tokens:
+            total = _field("total_tokens")
+            if total:
+                completion_tokens = total
+            else:
+                content = ""
+                try:
+                    content = response.choices[0].message.content or ""
+                except Exception:
+                    content = ""
+                completion_tokens = estimate_text_tokens(content)
+        if prompt_tokens or completion_tokens:
+            bucket.append((model, prompt_tokens, completion_tokens))
+
     @property
     def client(self):
         if self._client is None:
@@ -644,6 +691,7 @@ class AnalysisService:
                 messages=[{"role": "system", "content": ARGUMENT_SYSTEM_PROMPT + _language_rule(language)},
                           {"role": "user", "content": json.dumps(evidence, ensure_ascii=False)}],
             ))
+            self._note_chat_usage(response)
             choice = response.choices[0]
             if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
                 return None
@@ -813,6 +861,7 @@ Return JSON matching the schema. All counts will be displayed separately by the 
                 messages=[{"role": "system", "content": prompt},
                           {"role": "user", "content": json.dumps(evidence, ensure_ascii=False)}],
             ))
+            self._note_chat_usage(response)
             choice = response.choices[0]
             if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
                 return None
@@ -1418,6 +1467,7 @@ Return JSON matching the schema. All counts will be displayed separately by the 
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             data = json.loads(response.choices[0].message.content)
             normalized = self._normalize_recommendations(data, divisive_count)
             if not normalized:
@@ -1475,6 +1525,7 @@ Return JSON matching the schema. All counts will be displayed separately by the 
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             choice = response.choices[0]
             if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
                 return None
@@ -1526,6 +1577,7 @@ Return JSON matching the schema. All counts will be displayed separately by the 
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             choice = response.choices[0]
             if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
                 return None
@@ -1590,6 +1642,7 @@ Return JSON matching the schema. All counts will be displayed separately by the 
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             choice = response.choices[0]
             if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
                 return []
@@ -1649,6 +1702,7 @@ Return JSON matching the schema. All counts will be displayed separately by the 
                     ],
                 ),
             )
+            self._note_chat_usage(response)
             choice = response.choices[0]
             if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
                 return []

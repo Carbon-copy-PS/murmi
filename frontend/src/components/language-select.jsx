@@ -46,6 +46,7 @@ export default function LanguageSelect({
   inline = false,
   singleLine = false,
   disabled = false,
+  night = false,
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -121,7 +122,7 @@ export default function LanguageSelect({
   const panel = open && panelStyle ? (
     <div
       ref={panelRef}
-      className="lang-select-panel lang-select-panel-portal"
+      className={`lang-select-panel lang-select-panel-portal${night ? ' night' : ''}`}
       style={panelStyle}
       data-testid={testId ? `${testId}-menu` : undefined}
     >
@@ -169,7 +170,7 @@ export default function LanguageSelect({
 
   return (
     <div
-      className={`lang-select${compact ? ' compact' : ''}${inline ? ' inline' : ''}${singleLine ? ' single-line' : ''}${open ? ' open' : ''}${invalid ? ' invalid' : ''}`}
+      className={`lang-select${compact ? ' compact' : ''}${inline ? ' inline' : ''}${singleLine ? ' single-line' : ''}${night ? ' night' : ''}${open ? ' open' : ''}${invalid ? ' invalid' : ''}`}
       ref={rootRef}
       data-testid={testId ? `${testId}-wrap` : undefined}
     >

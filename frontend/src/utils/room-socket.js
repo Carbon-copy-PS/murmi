@@ -3,7 +3,7 @@ import { wsUrl } from './api-origin'
 
 const PING_INTERVAL_MS = 25000
 const MAX_BACKOFF_MS = 15000
-const NO_RECONNECT_CODES = new Set([4000, 4001])
+const NO_RECONNECT_CODES = new Set([4000, 4001, 4003, 4004])
 
 export function createRoomSocket({ sessionId, getJoinPayload, onMessage, onStatus, onSocket }) {
   let ws = null

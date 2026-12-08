@@ -10,7 +10,8 @@
     "disagree": "不同意",
     "neutral": "中立",
     "stronglyAgree": "非常同意",
-    "stronglyDisagree": "非常不同意"
+    "stronglyDisagree": "非常不同意",
+    "back": "返回"
   },
   "room": {
     "status": {
@@ -222,6 +223,8 @@
     "json": "JSON",
     "copied": "已複製 ✓",
     "copySummary": "複製摘要",
+    "lockedPdf": "報告 PDF 匯出自 Community 方案起提供。",
+    "lockedData": "CSV、JSON 與投票資料匯出包含於 Pro 與 Organisation 方案。",
     "sessionResults": "場次結果",
     "downloaded": "下載時間",
     "untitled": "未命名場次",
@@ -574,6 +577,708 @@
     "policy": {
       "label": "政策",
       "hint": "建議、條件與未決議題"
+    }
+  },
+  "plans": {
+    "changePlan": "變更方案",
+    "usage": "{{plan}} · 剩餘 {{minutes}} 分鐘",
+    "roomFull": "這個房間已滿。",
+    "sessionMissing": "找不到這個場次。",
+    "limits": {
+      "allowance_exhausted": "你的討論時間已用完。",
+      "email_unverified": "請確認電子郵件以使用 AI 功能。",
+      "no_owner": "此會議無法使用 AI 功能。",
+      "generic": "此會議的 AI 功能已暫停。"
+    },
+    "locked": {
+      "common_ground": "AI 共同基礎屬於 {{plan}} 方案。",
+      "recommendations": "再次整理張力屬於 {{plan}} 方案。",
+      "report_regenerate": "重新產生報告屬於 {{plan}} 方案。",
+      "public_results": "公開結果頁屬於 {{plan}} 方案。",
+      "host_seats": "額外主持人屬於 {{plan}} 方案。",
+      "voting_lifetime": "較長的投票時間屬於 {{plan}} 方案。",
+      "feature": "此功能屬於 {{plan}} 方案。"
+    }
+  },
+  "nonprofit": {
+    "title": "非營利與研究計畫",
+    "lead": "非營利組織、學校或研究計畫？享 5 折優惠。",
+    "review": "申請會在幾個工作天內由人工審核。",
+    "scope": "優惠適用於 Community、Pro 與 Organisation 方案，為期一年，不適用於活動通行證。",
+    "orgName": "組織名稱",
+    "registry": "登記資料或網站",
+    "intendedUse": "你打算如何使用 Murmi？",
+    "category": "組織類型",
+    "categories": {
+      "association": "協會",
+      "foundation": "基金會",
+      "school": "學校",
+      "university": "大學",
+      "citizen_assembly": "公民議會",
+      "participatory_democracy": "參與式民主",
+      "research": "研究計畫"
+    },
+    "submit": "送出申請",
+    "submitting": "送出中…",
+    "pendingTitle": "已收到申請",
+    "pendingBody": "審核完成後我們會以電子郵件通知你，你不需要再做任何事。",
+    "approvedUntil": "你的優惠已核准，有效至 {{date}}。",
+    "renewHint": "你可以在下方重新確認資料，以再延長一年。",
+    "signIn": "請登入後再申請此計畫。",
+    "signInLink": "前往儀表板",
+    "checking": "正在檢查你的帳號…",
+    "errors": {
+      "application_pending": "你已有一份正在審核的申請。",
+      "invalid_application": "請檢查標示的欄位後再試一次。",
+      "auth_required": "請先登入再申請。",
+      "network": "無法連線到伺服器，請再試一次。"
+    }
+  },
+  "partner": {
+    "title": "成為 Murmi 的夥伴",
+    "lead": "告訴我們你的想法，我們會以電子郵件回覆。",
+    "name": "你的姓名",
+    "org": "組織",
+    "email": "電子郵件",
+    "message": "訊息",
+    "interest": "你感興趣的項目",
+    "interests": {
+      "protocol": "協定",
+      "sponsored_feature": "贊助功能",
+      "facilitation": "引導服務",
+      "self_hosting": "自行架設",
+      "sla": "服務水準協議（SLA）",
+      "ai_hours": "AI 討論時數"
+    },
+    "submit": "送出訊息",
+    "sending": "送出中…",
+    "sentTitle": "訊息已送出",
+    "sentBody": "謝謝，我們會以電子郵件回覆。",
+    "errors": {
+      "turnstile_failed": "垃圾訊息檢查未通過，請重新載入頁面後再試。",
+      "invalid_contact": "請檢查你的資料後再試一次。",
+      "too_many_requests": "此連線的訊息過多，請稍後再試。",
+      "network": "無法連線到伺服器，請再試一次。"
+    }
+  },
+  "admin": {
+    "title": "管理",
+    "loading": "載入中…",
+    "refresh": "重新整理",
+    "signedInAs": "已登入：{{email}}",
+    "signOut": "登出",
+    "yes": "是",
+    "no": "否",
+    "login": {
+      "title": "管理員登入",
+      "lead": "僅限 Murmi 團隊使用。",
+      "email": "電子郵件",
+      "password": "密碼",
+      "show": "顯示密碼",
+      "hide": "隱藏密碼",
+      "submit": "登入",
+      "submitting": "登入中…",
+      "error": "電子郵件或密碼不正確。",
+      "throttled": "嘗試次數過多。請等候 15 分鐘後再試。",
+      "unavailable": "此伺服器尚未設定管理員登入。"
+    },
+    "tabs": {
+      "overview": "總覽",
+      "accounts": "帳戶",
+      "applications": "非營利申請",
+      "tools": "工具"
+    },
+    "overview": {
+      "updated": "更新於 {{time}}",
+      "accounts": "帳戶",
+      "verified": "{{count}} 個已驗證",
+      "paying": "付費訂閱",
+      "customPriced": "{{count}} 個為自訂價格（未計入 MRR）",
+      "mrr": "預估 MRR",
+      "mrrHint": "依定價計算，年繳 ÷ 12，已套用非營利折扣，未含稅",
+      "minutesUsed": "本期已使用分鐘數",
+      "trials": "仍有試用時間的免費帳戶",
+      "pendingNonprofit": "待審核的非營利申請",
+      "passes": "有效的活動通行證",
+      "sessions7": "過去 7 天建立的場次",
+      "sessions30": "過去 30 天建立的場次",
+      "liveRooms": "目前進行中的房間",
+      "recording": "{{count}} 個正在錄音",
+      "byPlan": "各方案帳戶數",
+      "byStatus": "各訂閱狀態帳戶數",
+      "billingMode": "計費目前{{mode}}。",
+      "billing_on": "已開啟",
+      "billing_off": "已關閉"
+    },
+    "plans": {
+      "free": "Free",
+      "community": "Community",
+      "pro": "Pro",
+      "organisation": "Organisation",
+      "event_pass": "Event Pass",
+      "partner": "Partner"
+    },
+    "statuses": {
+      "none": "無訂閱",
+      "active": "有效",
+      "trialing": "試用中",
+      "past_due": "逾期未付",
+      "canceled": "已取消",
+      "incomplete": "未完成",
+      "incomplete_expired": "已失效",
+      "unpaid": "未付款",
+      "paused": "已暫停"
+    },
+    "nonprofitStatuses": {
+      "none": "無",
+      "pending": "待審核",
+      "approved": "已核准",
+      "rejected": "已拒絕",
+      "expired": "已過期"
+    },
+    "sources": {
+      "subscription": "方案額度",
+      "trial": "免費試用",
+      "pass": "活動通行證",
+      "grace": "寬限時間",
+      "unmetered": "不計量",
+      "unknown": "其他"
+    },
+    "accounts": {
+      "total": "共 {{count}} 個",
+      "search": "搜尋",
+      "searchPlaceholder": "電子郵件或帳戶 ID",
+      "plan": "方案",
+      "status": "狀態",
+      "any": "全部",
+      "email": "電子郵件",
+      "minutes": "分鐘",
+      "minutesValue": "{{used}} / {{allowance}} 分鐘",
+      "periodEnd": "本期結束",
+      "trial": "剩餘試用分鐘",
+      "nonprofit": "非營利",
+      "created": "建立時間",
+      "unverified": "未驗證",
+      "verified": "電子郵件已驗證",
+      "empty": "沒有符合的帳戶。",
+      "prev": "上一頁",
+      "next": "下一頁",
+      "page": "第 {{page}} 頁，共 {{pages}} 頁"
+    },
+    "detail": {
+      "title": "帳戶",
+      "close": "關閉",
+      "hostId": "帳戶 ID",
+      "minutesLeft": "剩餘分鐘",
+      "interval": "計費週期",
+      "interval_monthly": "月繳",
+      "interval_yearly": "年繳",
+      "cancels": "本期結束後終止",
+      "pastDue": "逾期起始日",
+      "stripeCustomer": "Stripe 客戶",
+      "stripeSubscription": "Stripe 訂閱",
+      "sessions": "最近的場次",
+      "noSessions": "尚無場次。",
+      "session": "場次",
+      "expires": "刪除日期",
+      "billed": "已計費",
+      "live": "進行中",
+      "recording": "錄音中",
+      "never": "永久保存",
+      "minutesShort": "{{value}} 分鐘",
+      "usage": "過去 30 天用量",
+      "usageNone": "尚無用量紀錄。",
+      "passes": "活動通行證",
+      "refunded": "已退款",
+      "invoicesNote": "發票請至 Stripe 後台查看。",
+      "actions": "操作"
+    },
+    "pendingTitle": "待審核的非營利申請",
+    "none": "目前沒有待審核的申請。",
+    "approve": "核准",
+    "reject": "拒絕",
+    "note": "給主辦人的備註（選填）",
+    "decided": "決定已儲存。",
+    "invoiceTitle": "發票訂閱",
+    "hostId": "主辦人 ID",
+    "plan": "方案",
+    "daysUntilDue": "付款期限（天）",
+    "invoiceCreate": "建立發票訂閱",
+    "invoiceCreated": "已建立。發票 {{invoice}}。",
+    "markPaidTitle": "將發票標記為已付款",
+    "invoiceId": "Stripe 發票 ID",
+    "markPaid": "標記為已付款",
+    "markedPaid": "發票已標記為已付款。",
+    "partnerTitle": "夥伴方案",
+    "minutes": "每月分鐘數",
+    "byok": "自備 AI 金鑰",
+    "partnerSave": "設定夥伴方案",
+    "partnerSaved": "夥伴方案已儲存。",
+    "conflictTitle": "此帳戶已有訂閱",
+    "conflictBody": "目前方案：{{plan}}（{{status}}）。參考編號：{{reference}}。",
+    "conflictManual": "手動方案，未透過 Stripe 計費",
+    "conflictWarning": "取代後會立即取消目前的訂閱，並按比例退還額度給客戶，然後建立新的訂閱。",
+    "conflictConfirm": "取代訂閱",
+    "conflictCancel": "保留目前訂閱",
+    "conflictKept": "未做任何更改，目前的訂閱保持不變。",
+    "decidedTitle": "已處理的申請",
+    "organisation": "組織",
+    "reviewed": "審核日期",
+    "tools": {
+      "lead": "測試工具。公開部署時會隱藏。",
+      "debitTitle": "扣除討論時間",
+      "debitLead": "像 Murmi 正在聆聽一樣扣除帳戶時間。若有正在錄音的房間，會透過該房間扣除（80% 提醒、寬限時間、暫停）。",
+      "seconds": "秒數",
+      "debit": "扣除",
+      "debited": "完成（{{mode}}）。狀態：{{status}}。剩餘分鐘：{{minutes}}。",
+      "mode_stream": "進行中的房間",
+      "mode_account": "帳戶"
+    },
+    "errors": {
+      "not_found": "找不到。",
+      "host_not_found": "找不到該 ID 的主辦人。",
+      "failed": "操作失敗，請檢查資料後再試一次。",
+      "network": "無法連線到伺服器，請再試一次。",
+      "existing_subscription": "此帳戶已有訂閱。請在下方確認以取代它。",
+      "replacement_failed": "先前的訂閱已取消，但無法建立新的訂閱：客戶目前沒有任何訂閱。已通知營運團隊。請重試，或在 Stripe 後台建立。",
+      "admin_unauthorized": "管理員工作階段已結束，請重新登入。",
+      "admin_csrf": "請求遭拒。請重新載入頁面後再試。",
+      "already_decided": "此申請已處理。",
+      "invalid_request": "部分資料無效。",
+      "billing_off": "此伺服器的計費已關閉。",
+      "billing_unavailable": "此伺服器未設定 Stripe。",
+      "too_many_attempts": "嘗試次數過多。請等候 15 分鐘後再試。"
+    },
+    "pager": {
+      "range": "第 {{from}}–{{to}} 筆，共 {{total}} 筆",
+      "perPage": "每頁"
+    }
+  },
+  "nav": {
+    "label": "主選單",
+    "home": "首頁",
+    "about": "關於我們",
+    "pricing": "價格",
+    "host": "主持會議"
+  },
+  "home": {
+    "pricingLine": "免費開始。對話規模擴大時再升級。"
+  },
+  "host": {
+    "authLead": "建立免費的主辦者帳號即可主持。用代碼加入的人永遠不需要帳號。",
+    "createLead": "設定好房間，再分享代碼。持有代碼的人都能加入。",
+    "checking": "正在確認你的帳號…",
+    "signedInAs": "已以 {{email}} 登入。",
+    "dashboard": "你的帳號"
+  },
+  "auth": {
+    "switchLabel": "主辦者帳號",
+    "signup": "建立帳號",
+    "login": "登入",
+    "email": "電子郵件",
+    "password": "密碼",
+    "newPassword": "新密碼",
+    "passwordHint": "至少 8 個字元。",
+    "showPassword": "顯示密碼",
+    "hidePassword": "隱藏密碼",
+    "forgotLink": "忘記密碼？",
+    "forgotTitle": "重設密碼",
+    "forgotLead": "輸入你的電子郵件，我們會寄送一個連結讓你設定新密碼。",
+    "forgotSubmit": "寄送重設連結",
+    "forgotSent": "如果這個電子郵件有帳號，重設連結已在路上。請查看收件匣。",
+    "backToLogin": "返回登入",
+    "working": "處理中…",
+    "checkEmailTitle": "請查看你的電子郵件",
+    "checkEmailBody": "我們已寄送確認連結到 {{email}}。開啟連結即可開始主持。確認後，這個視窗會自動繼續。",
+    "resend": "重新寄送",
+    "resent": "已重新寄送。請查看收件匣與垃圾郵件。",
+    "checkAgain": "我已確認電子郵件",
+    "notYet": "尚未確認。請先開啟郵件中的連結。",
+    "useOther": "改用其他電子郵件",
+    "verifying": "正在確認你的電子郵件…",
+    "verified": "電子郵件已確認，正在前往主持…",
+    "verifyFailedTitle": "這個連結無法使用",
+    "verifyFailedHelp": "請登入並選擇「重新寄送」以取得新連結。",
+    "backToHosting": "前往主持",
+    "resetTitle": "設定新密碼",
+    "resetLead": "為你的主辦者帳號輸入新密碼。",
+    "resetSubmit": "儲存密碼",
+    "resetDoneTitle": "密碼已更新",
+    "resetDone": "你已使用新密碼登入。",
+    "errors": {
+      "invalid_email": "請輸入有效的電子郵件地址。",
+      "weak_password": "請使用至少 8 個字元。",
+      "password_too_long": "這個密碼太長了。",
+      "email_taken": "這個電子郵件已有帳號，請直接登入。",
+      "invalid_credentials": "電子郵件或密碼不正確。",
+      "captcha_failed": "安全檢查未通過，請再試一次。",
+      "signup_throttled": "今天從這個網路註冊的次數太多，請稍後再試。",
+      "too_many_attempts": "嘗試次數太多，請等幾分鐘再試。",
+      "too_many_requests": "請求太多，請稍候再試。",
+      "link_invalid": "這個連結無效或已被使用。",
+      "link_expired": "這個連結已過期。",
+      "auth_required": "請先登入再繼續。",
+      "email_unverified": "請先確認你的電子郵件地址。",
+      "network": "無法連線到伺服器，請再試一次。",
+      "unknown": "發生錯誤，請再試一次。"
+    }
+  },
+  "pricing": {
+    "documentTitle": "價格 — Murmi",
+    "kicker": "價格",
+    "title": "為討論時間付費，而不是為席位",
+    "lead": "參與者永遠免費加入，不需要帳號。主辦者為 AI 輔助討論時間與專業主持功能付費。",
+    "plansLabel": "方案",
+    "interval": {
+      "label": "計費週期",
+      "month": "月繳",
+      "year": "年繳"
+    },
+    "recommended": "推薦",
+    "current": "目前方案",
+    "perMonth": "/ 月",
+    "perYear": "/ 年",
+    "yearlyNote": "按年計費，可省 {{percent}}%。",
+    "forever": "不需信用卡",
+    "oneTime": "一次性",
+    "minutes": "{{count}} 分鐘",
+    "hours": "{{count}} 小時",
+    "allowanceOnce": "AI 輔助討論時間，僅限一次",
+    "allowanceMonth": "AI 輔助討論時間，每月",
+    "usageExplainer": "Murmi 聆聽時才會使用討論時間。每個房間分開計算。",
+    "nonprofit": "非營利組織、學校或研究計畫？享 5 折優惠。",
+    "cta": {
+      "free": "免費開始",
+      "host": "主持會議",
+      "choose": "選擇 {{plan}}",
+      "manage": "管理方案",
+      "working": "正在開啟結帳…"
+    },
+    "plans": {
+      "free": {
+        "name": "Free",
+        "who": "在一場真實會議中試用 Murmi。",
+        "includes": "所有方案皆包含",
+        "features": [
+          "即時字幕、論點卡片與匿名投票",
+          "意見群組與共識草稿",
+          "會議報告，保留 48 小時",
+          "參與人數不限，參與者不需帳號"
+        ]
+      },
+      "community": {
+        "name": "Community",
+        "who": "個人引導者與在地團體。",
+        "includes": "包含 Free 的一切，另加",
+        "features": [
+          "會議與報告保留 90 天",
+          "報告匯出為 PDF",
+          "大螢幕簡報模式",
+          "自訂共識指示"
+        ]
+      },
+      "pro": {
+        "name": "Pro",
+        "who": "專業引導者與共同主持的工作坊。",
+        "includes": "包含 Community 的一切，另加",
+        "features": [
+          "共同主持與麥克風交接",
+          "投票前由主持人審核卡片",
+          "匯出逐字稿、投票與資料",
+          "進階分析",
+          "無限期保留"
+        ]
+      },
+      "organisation": {
+        "name": "Organisation",
+        "who": "需要平行房間的團隊、議會與機構。",
+        "includes": "包含 Pro 的一切，另加",
+        "features": [
+          "平行房間與跨房間綜合",
+          "可容納多位主辦者的團隊工作區",
+          "研究匯出與稽核紀錄",
+          "發票付款、資料處理協議與優先支援"
+        ]
+      }
+    },
+    "eventPass": {
+      "name": "Event Pass",
+      "allowance": "AI 輔助討論時間，{{days}} 天內有效。",
+      "who": "單一活動即可使用 Pro 功能，不需訂閱。",
+      "cta": "購買 Event Pass"
+    },
+    "partner": {
+      "name": "Partner",
+      "price": "聯絡我們",
+      "who": "研究計畫、客製化流程與贊助功能，依專案報價。",
+      "cta": "聯絡我們",
+      "features": [
+        "客製化工作坊流程",
+        "贊助功能開發，以開源方式釋出",
+        "現場或遠端引導支援",
+        "自架部署的安裝與維護",
+        "服務等級協議與客製化資料處理",
+        "以議定價格提供成套的 AI 輔助討論時間"
+      ]
+    },
+    "auth": {
+      "title": "繼續使用 {{plan}}",
+      "lead": "註冊或登入並確認電子郵件，接著我們會直接帶你前往結帳。"
+    },
+    "compare": {
+      "title": "比較方案",
+      "show": "顯示所有功能",
+      "hide": "隱藏功能",
+      "feature": "功能",
+      "included": "包含",
+      "notIncluded": "不包含",
+      "groups": {
+        "core": "討論",
+        "hosting": "主持與匯出",
+        "teams": "團隊與組織",
+        "analysis": "分析品質"
+      },
+      "rows": {
+        "discussionTime": "AI 輔助討論時間",
+        "participants": "參與者",
+        "captions": "即時字幕、論點卡片、匿名投票",
+        "opinionGroups": "意見群組、共識草稿、會議報告",
+        "uiLanguages": "介面語言（英、德、法、義、繁體中文）",
+        "customCg": "自訂共識指示",
+        "retention": "會議與報告保留期限",
+        "history": "主辦者帳號與會議紀錄",
+        "pdfExport": "報告匯出（PDF）",
+        "dataExport": "逐字稿、投票與資料匯出（JSON、CSV）",
+        "presenter": "大螢幕／簡報模式",
+        "cohosts": "共同主持：共同引導者控制輪次與報告、麥克風交接",
+        "review": "主持人審核：投票前核准或編輯卡片",
+        "templates": "會議範本",
+        "branding": "報告上的 Murmi 品牌標示",
+        "workspace": "可容納多位主辦者的團隊工作區",
+        "parallelRooms": "平行房間／分組討論與跨房間綜合",
+        "workshop": "工作坊結構：模組、同意書",
+        "research": "研究匯出（相容 Polis）與稽核紀錄",
+        "invoice": "資料處理協議、發票／QR 帳單付款",
+        "support": "優先支援",
+        "standard": "標準分析",
+        "enhanced": "進階分析（以 2 倍計算）",
+        "transcription": "選擇轉錄模型（例如方言）",
+        "byok": "自備金鑰或服務供應商（Partner）"
+      },
+      "values": {
+        "unlimited": "不限",
+        "unlimitedArchive": "不限＋封存",
+        "hours": "{{count}} 小時",
+        "days": "{{count}} 天",
+        "once": "{{amount}}，僅限一次",
+        "perMonth": "{{amount}} / 月",
+        "branding_shown": "顯示",
+        "branding_removed": "移除",
+        "branding_own_logo": "自有標誌"
+      }
+    },
+    "faq": {
+      "title": "常見問題",
+      "time": {
+        "q": "什麼算是討論時間？",
+        "a": "只有在主持人的麥克風錄音時才會計時，會議只是開著不會計時。兩個房間同時錄音一小時，會用掉兩小時。投票、瀏覽結果與閱讀報告都是免費的。付費額度每月重設，未用完的時間不會累積。"
+      },
+      "enhanced": {
+        "q": "什麼是進階分析？",
+        "a": "進階分析即將提供給 Pro 與 Organisation，屆時可將會議切換為使用更強模型處理論點與綜合的模式。進階分析的分鐘數將以 2 倍計算，因此你看到的單位始終只有分鐘。"
+      },
+      "parallel": {
+        "q": "可以開平行房間嗎？",
+        "a": "Organisation 將可讓分組房間同時進行，並以跨房間綜合整合結果。每個房間將各自使用討論時間。"
+      },
+      "cancel": {
+        "q": "如何取消？",
+        "a": "你可以隨時在帳單入口取消、升級或降級。方案會維持到已付費期間結束。沒有自動超額收費：若在直播會議中時間用完，短暫的緩衝時間讓你完成會議，之後 AI 處理會暫停，投票仍可繼續。"
+      },
+      "participants": {
+        "q": "參與者需要付費或帳號嗎？",
+        "a": "不需要。參與者永遠以代碼免費加入，不需要帳號，也永遠不會看到價格、限制或方案名稱。參與人數沒有上限。"
+      },
+      "audio": {
+        "q": "音訊在哪裡處理？",
+        "a": "Murmi 使用 OpenAI API 進行轉錄與分析，因此音訊與逐字稿會由 OpenAI 處理，處理地點可能在瑞士與歐洲經濟區以外。OpenAI 不會使用這些資料訓練其模型。會議與報告依你的方案保留期限保存。",
+        "privacy": "隱私權政策",
+        "dpa": "資料處理協議"
+      }
+    },
+    "notes": {
+      "currency": "價格以瑞士法郎（CHF）計。",
+      "reset": "付費額度每月重設，未用完的時間不會累積。沒有自動超額收費。",
+      "vat": "價格含增值稅。",
+      "provisional": "價格為暫定。"
+    },
+    "errors": {
+      "load": "無法載入方案，請重新整理頁面。",
+      "billing_not_configured": "此伺服器未提供付款功能。",
+      "payment_provider_error": "付款服務沒有回應，請再試一次。",
+      "invalid_plan": "這個方案無法使用。",
+      "no_billing_account": "尚未建立帳單帳戶，請先選擇付費方案。",
+      "checkout_completed": "這筆付款已完成，請重新整理頁面。",
+      "auth_required": "請先登入再繼續。",
+      "email_unverified": "請先確認你的電子郵件地址。",
+      "network": "無法連線到伺服器，請再試一次。",
+      "unknown": "發生錯誤，請再試一次。",
+      "existing_subscription": "您的方案由 Murmi 團隊為您設定，無法在此更改。如需更改，請與我們聯絡。"
+    }
+  },
+  "dashboard": {
+    "yourPlan": "你的方案",
+    "minutesLeft": "AI 輔助討論時間剩餘",
+    "seePlans": "查看方案",
+    "logout": "登出",
+    "documentTitle": "控制台 — Murmi",
+    "signInTitle": "登入您的控制台",
+    "signInLead": "查看您的方案、討論時間和過往會議。",
+    "kicker": "主辦者",
+    "title": "控制台",
+    "pastDue": {
+      "title": "您上次的付款未成功",
+      "text_one": "請在 {{count}} 天內更新付款方式以保留您的方案。",
+      "text_other": "請在 {{count}} 天內更新付款方式以保留您的方案。",
+      "cta": "更新付款方式"
+    },
+    "usedTrial": "已使用 {{used}} / {{allowance}} 免費分鐘",
+    "usedPeriod": "本期已使用 {{used}} / {{allowance}} 分鐘",
+    "renewsOn": "將於 {{date}} 續訂。未使用的時間不會累積。",
+    "endsOn": "將於 {{date}} 結束，之後改用 Free 方案。",
+    "freeOnce": "每位主辦者僅享一次免費時間。",
+    "pendingChange": "將於 {{date}} 改為 {{plan}}。",
+    "retention_one": "會議保留 {{count}} 天。",
+    "retention_other": "會議保留 {{count}} 天。",
+    "manageBilling": "管理帳單",
+    "passes": {
+      "title": "Event Pass",
+      "row": "{{left}} · 有效至 {{date}}",
+      "hint": "建立會議時選擇通行證。"
+    },
+    "nonprofit": {
+      "title": "非營利與研究計畫",
+      "approved": "您的 50% 折扣已生效。",
+      "approvedUntil": "您的 50% 折扣有效至 {{date}}。",
+      "pending": "您的申請正在審核中。",
+      "rejected": "您上次的申請未獲批准。",
+      "badgeApproved": "已生效",
+      "badgePending": "審核中"
+    },
+    "history": {
+      "title": "會議",
+      "showArchived": "顯示已封存（{{count}}）",
+      "empty": "尚無會議。",
+      "untitled": "未命名會議",
+      "minutes_one": "{{count}} 分鐘討論時間",
+      "minutes_other": "{{count}} 分鐘討論時間",
+      "participants_one": "{{count}} 位參與者",
+      "participants_other": "{{count}} 位參與者",
+      "archived": "已封存",
+      "expired": "已過期",
+      "open": "開啟",
+      "archive": "封存",
+      "unarchive": "還原",
+      "archiveLocked": "封存功能包含在 Organisation 方案中。",
+      "hostName": "主持人",
+      "emptyLead": "建立房間並分享代碼，你的場次就會顯示在這裡。",
+      "emptyCta": "主持你的第一場"
+    },
+    "organisation": {
+      "title": "組織",
+      "dpa": "資料處理協議（DPA）",
+      "support": "優先支援"
+    },
+    "account": {
+      "title": "帳戶",
+      "deleteHint": "刪除帳戶會取消所有訂閱並將您登出。此操作無法復原。",
+      "delete": "刪除帳戶",
+      "confirmTitle": "要刪除您的帳戶嗎？",
+      "confirmText": "您的訂閱將被取消，登入資料將被移除。此操作無法復原。"
+    },
+    "stats": {
+      "label": "概覽",
+      "timeLeft": "剩餘討論時間",
+      "sessions_one": "已主持場次",
+      "sessions_other": "已主持場次",
+      "participants_one": "觸及參與者",
+      "participants_other": "觸及參與者",
+      "minutes_one": "討論分鐘數",
+      "minutes_other": "討論分鐘數",
+      "usedPct": "已使用 {{pct}}% 的討論時間"
+    },
+    "upsell": {
+      "title": "需要更多時間？",
+      "text": "Community 每月提供 3 小時，只需 CHF 12。"
+    }
+  },
+  "billing": {
+    "time": {
+      "hoursMinutesLeft": "剩餘 {{h}} 小時 {{m}} 分鐘",
+      "hoursLeft": "剩餘 {{h}} 小時",
+      "minutesLeft": "剩餘 {{m}} 分鐘"
+    },
+    "meter": {
+      "pass": "Event Pass · {{time}}",
+      "pastDue_one": "付款問題——剩餘 {{count}} 天",
+      "pastDue_other": "付款問題——剩餘 {{count}} 天"
+    },
+    "aiPaused": "AI 已暫停",
+    "banner": {
+      "warn80": "您已使用 80% 的 AI 討論時間（{{left}}）。",
+      "dismiss": "關閉",
+      "grace": "您的討論時間已用完。Murmi 會再聆聽最多 20 分鐘，讓您完成討論。",
+      "graceLeft": "額外聆聽時間剩餘 {{time}}",
+      "paused": "AI 已暫停。投票和現有卡片仍可正常使用。"
+    },
+    "upgrade": {
+      "cta": "升級",
+      "title": "取得更多討論時間",
+      "titleLow": "增加討論時間",
+      "titlePaused": "您的討論時間已用完",
+      "titleFeature": "此功能屬於付費方案",
+      "leadPaused": "AI 已暫停。投票和現有卡片仍可正常使用。選擇方案後即可直接回到此會議室。",
+      "leadFeature": "選擇方案即可解鎖，之後會直接返回。",
+      "perMonth": "每月 {{time}}",
+      "passMeta": "{{time}}，有效期 {{days}} 天",
+      "passNextSession": "適用於下一場會議：通行證用於以它開啟的會議室。",
+      "choose": "選擇",
+      "manage": "管理",
+      "compare": "比較所有方案",
+      "keepVoting": "不使用 AI 繼續投票",
+      "notNow": "暫不"
+    },
+    "prestart": {
+      "title": "討論時間所剩不多",
+      "titleNone": "沒有剩餘討論時間",
+      "low": "您還有 {{left}} 的 AI 討論時間。用完後 Murmi 會停止聆聽，投票仍可繼續。",
+      "none": "Murmi 在此會議中不會聆聽，也不會產生新卡片。投票和現有卡片仍可正常使用。",
+      "continue": "仍要繼續"
+    },
+    "checkout": {
+      "successRoom": "已增加討論時間——您可以重新開啟麥克風。",
+      "success": "謝謝——您的購買已生效。",
+      "pending": "正在確認您的付款，方案稍後即會更新。",
+      "cancelled": "已取消結帳，未收取任何費用。"
+    },
+    "limits": {
+      "daily_cap": "此帳戶已達 Murmi 的每日安全上限，聆聽將暫停至明天重設為止。投票與現有卡片仍可繼續使用。",
+      "email_unverified": "請確認您的電子郵件以使用 AI 功能。",
+      "no_owner": "此會議無法使用 AI 功能。",
+      "global_spend_limit": "AI 聆聽暫時無法使用。投票仍可繼續，請稍後再試。",
+      "concurrent_streams": "您的另一個會議室正在聆聽。請先在那裡停止，或升級以使用平行會議室。",
+      "rate_limited": "請稍候再提出請求。",
+      "generic": "此會議的 AI 功能已暫停。"
+    },
+    "locked": {
+      "cgInstructions": "自訂共識指示從 Community 方案起提供。",
+      "cohosts": "共同主持人從 Pro 方案起提供。",
+      "generic": "此功能包含在付費方案中。"
+    },
+    "create": {
+      "source": "使用以下來源的討論時間",
+      "sourcePlan": "您的方案（{{left}}）",
+      "sourcePass": "Event Pass（{{left}}，至 {{date}}）"
     }
   }
 }

@@ -1,0 +1,24 @@
+.programme-back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 0.25rem;
+  margin-bottom: -0.25rem;
+  color: var(--ds-text-muted, var(--ds-text));
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 8px;
+}
+
+.programme-back:hover {
+  color: var(--ds-text);
+  text-decoration: underline;
+}
+
+.programme-back:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

@@ -166,6 +166,32 @@ class ArgumentIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry['analyzedText'],'')
         self.assertEqual(session.statements,[])
 
+    async def test_paused_ai_drops_the_window_without_a_model_call(self):
+        # Subscriptions: once the grace buffer is spent (ai_paused) no extraction runs, and the
+        # paused speech is not turned into cards later when AI resumes.
+        manager = SessionManager(); session = manager._new_session('PAUSEARGS');manager.sessions[session.id]=session
+        session.ai_paused = True
+        entry={'id':'a','speaker':'Mei','text':'A meaningful proposal','analyzedText':''};session.transcript=[entry]
+        extract = AsyncMock(return_value={'arguments':[{'text':'x','sourceIds':['a']}], 'deferredSourceIds':[]})
+        with patch.object(main,'sessions',manager),patch.object(main.analysis,'extract_arguments',extract),patch.object(main,'persist_transcript_entry',AsyncMock()):
+            self.assertTrue(await main.process_argument_window(session.id,[dict(entry)]))
+        extract.assert_not_awaited()
+        self.assertEqual(entry['analyzedText'],entry['text'])
+        self.assertEqual(main.pending_turn_text(entry),'')
+        self.assertEqual(session.statements,[])
+
+    async def test_window_usage_is_recorded_as_telemetry(self):
+        manager = SessionManager(); session = manager._new_session('USAGEARGS');manager.sessions[session.id]=session
+        entry={'id':'a','speaker':'Mei','text':'A meaningful proposal','analyzedText':''};session.transcript=[entry]
+        async def extract(*args, **kwargs):
+            main.analysis._note_chat_usage(SimpleNamespace(model='gpt-test', usage={'prompt_tokens': 12, 'completion_tokens': 3}))
+            return {'arguments':[], 'deferredSourceIds':[]}
+        record = AsyncMock()
+        with patch.object(main,'sessions',manager),patch.object(main.analysis,'extract_arguments',AsyncMock(side_effect=extract)),\
+                patch.object(main,'persist_transcript_entry',AsyncMock()),patch.object(main,'record_llm_usage',record):
+            self.assertTrue(await main.process_argument_window(session.id,[dict(entry)]))
+        record.assert_awaited_once_with(session.id, [('gpt-test', 12, 3)])
+
 
 class DeferredArgumentTests(unittest.IsolatedAsyncioTestCase):
     async def test_unfinished_idea_is_carried_and_both_sources_are_cited(self):

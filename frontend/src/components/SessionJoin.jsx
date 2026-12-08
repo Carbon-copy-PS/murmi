@@ -1,7 +1,13 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { APP_NAME } from '../constants/app'
 import { LANGUAGE_SHOWCASE } from '../constants/languages'
-import { getSavedName, saveName } from '../identity'
+import { clearSession, getSavedName, saveName, saveSession } from '../identity'
+import { fetchMe } from '../utils/billing-api'
+import PreStartWarning from './billing/PreStartWarning'
+import UpgradeDialog from './billing/UpgradeDialog'
+import { LOW_TIME_MINUTES, formatDate, formatTimeLeft } from './billing/billing-ui'
+import AuthForm, { CheckEmail } from './account/AuthForm'
 import LanguageSelect from './language-select'
 import ProductScreensCarousel from './product-screens-carousel'
 import { apiUrl } from '../utils/api-origin'
@@ -68,7 +74,7 @@ const STEPS = [
   {
     num: '01',
     title: 'Host a session',
-    text: 'Start in seconds, share a code, and invite the group — no sign-up, no setup.',
+    text: 'Pick a plan, share a code, and invite the group. People joining with the code do not need an account.',
   },
   {
     num: '02',
@@ -121,21 +127,40 @@ const FEATURES = [
 ]
 
 export default function SessionJoin({ onJoin }) {
+  const { t } = useTranslation()
   const [mode, setMode] = useState(null)
   const [name, setName] = useState(getSavedName)
-  const [language, setLanguage] = useState('en')
-  const [topic, setTopic] = useState('')
-  const [voteType, setVoteType] = useState('likert')
   const [code, setCode] = useState('')
   const [errors, setErrors] = useState({})
   const [loading, setLoading] = useState(false)
+  // Organiser account (/api/auth/me); null while the host flow is loading it.
+  const [account, setAccount] = useState(null)
+  const [authInitial, setAuthInitial] = useState('signup')
+  const [language, setLanguage] = useState('en')
+  const [topic, setTopic] = useState('')
+  const [voteType, setVoteType] = useState('likert')
+  // Billing on: which allowance funds the new session ('plan' or an Event Pass id).
+  const [source, setSource] = useState('plan')
+  const [lowTimeAck, setLowTimeAck] = useState(false)
+  // A session created with little or no time: { payload, minutes, aiAvailable }.
+  const [createdWarning, setCreatedWarning] = useState(null)
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
 
   useEffect(() => {
-    const shared = new URLSearchParams(window.location.search).get('code')
+    const params = new URLSearchParams(window.location.search)
+    const shared = params.get('code')
     if (shared) {
       setCode(shared.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
       setMode('join')
+      return
     }
+    if (params.get('host') === '1') {
+      // From /verify (or a "Host a session" link elsewhere): open the host flow directly.
+      if (params.get('verified') === '1') setAuthInitial('login')
+      window.history?.replaceState?.(null, '', window.location.pathname)
+      openHost()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
@@ -203,20 +228,71 @@ export default function SessionJoin({ onJoin }) {
 
   const closeModal = () => switchMode(null)
 
-  async function handleCreate() {
+  // Always re-read the account, so confirming the email in another tab is picked up here.
+  async function openHost() {
+    setErrors({})
+    setAccount(null)
+    setLowTimeAck(false)
+    setCreatedWarning(null)
+    setMode('host')
+    setAccount(await fetchMe())
+  }
+
+  const billingOn = account?.billingMode === 'on' && account?.authenticated
+  const passes = billingOn ? account.passes || [] : []
+  useEffect(() => {
+    // Default to an Event Pass when the plan has little time left.
+    const list = account?.passes || []
+    if (!list.length) {
+      setSource('plan')
+      return
+    }
+    const best = [...list].sort((a, b) => b.minutesLeft - a.minutesLeft)[0]
+    setSource(Number(account.minutesLeft || 0) < LOW_TIME_MINUTES ? best.id : 'plan')
+  }, [account])
+  const chosenPass = passes.find((p) => p.id === source) || null
+  const sourceMinutes = chosenPass ? chosenPass.minutesLeft : Number(account?.minutesLeft || 0)
+  const showLowTime = billingOn && account.emailVerified && !lowTimeAck && !createdWarning
+    && sourceMinutes < LOW_TIME_MINUTES
+
+  function hostView() {
+    if (!account) return 'loading'
+    if (account.billingMode !== 'on') return 'create'
+    if (!account.authenticated) return 'auth'
+    if (!account.emailVerified) return 'verify'
+    return 'create'
+  }
+
+  async function handleCreate(acknowledged = false) {
     const nameError = validateName()
     if (nameError) return setErrors({ name: nameError })
     setErrors({})
     setLoading(true)
     try {
+      const body = { topic: topic.trim() || null, voteType, language }
+      if (chosenPass) body.usePassId = chosenPass.id
       const res = await fetch(apiUrl('/api/sessions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: topic.trim() || null, voteType, language }),
+        body: JSON.stringify(body),
       })
+      const data = await res.json().catch(() => ({}))
+      if (res.status === 401) {
+        setAccount({ authenticated: false, billingMode: 'on' })
+        return
+      }
+      if (res.status === 403 && data.detail?.code === 'email_unverified') {
+        setAccount(await fetchMe())
+        return
+      }
       if (!res.ok) throw new Error()
-      const data = await res.json()
-      onJoin(joinPayload(data.sessionId, true))
+      const payload = joinPayload(data.sessionId, true)
+      if (!lowTimeAck && !acknowledged && (data.shortTimeWarning || data.aiAvailable === false)) {
+        // The organiser had not seen a warning yet: show it before entering the room.
+        setCreatedWarning({ payload, minutes: data.remainingMinutes ?? 0, aiAvailable: data.aiAvailable !== false })
+        return
+      }
+      onJoin(payload)
     } catch {
       setErrors({ form: 'Could not create session. Try again.' })
     } finally {
@@ -236,13 +312,15 @@ export default function SessionJoin({ onJoin }) {
     try {
       const res = await fetch(apiUrl(`/api/sessions/${code.trim().toUpperCase()}`))
       if (!res.ok) return setErrors({ code: 'No session found with that code' })
-      onJoin(joinPayload(code.trim().toUpperCase(), false))
+      onJoin(joinPayload(code.trim().toUpperCase()))
     } catch {
       setErrors({ form: 'Could not reach the server. Try again.' })
     } finally {
       setLoading(false)
     }
   }
+
+  const view = hostView()
 
   return (
     <div className="ls murmi-land" data-testid="landing">
@@ -257,14 +335,16 @@ export default function SessionJoin({ onJoin }) {
             <a className="ls-nav-link" href="#in-action" onClick={(e) => scrollToSection(e, 'in-action')}>In action</a>
             <a className="ls-nav-link" href="#features" onClick={(e) => scrollToSection(e, 'features')}>Why Murmi</a>
             <a className="ls-nav-link" href="#together" onClick={(e) => scrollToSection(e, 'together')}>Use cases</a>
+            <a className="ls-nav-link" href="/pricing">{t('nav.pricing')}</a>
             <a className="ls-nav-link" href="/about">About</a>
           </div>
           <div className="ls-nav-actions">
-            <a className="ls-nav-link ls-nav-about-compact" href="/about">About</a>
+            <a className="ls-nav-link ls-nav-about-compact" href="/pricing">{t('nav.pricing')}</a>
+            <a className="ls-nav-link ls-nav-about-compact ls-nav-compact-about" href="/about">About</a>
             <button type="button" className="ls-btn nav-join" onClick={() => switchMode('join')} data-testid="nav-join">
               Join
             </button>
-            <button type="button" className="ls-btn nav-host" onClick={() => switchMode('create')} data-testid="nav-host">
+            <button type="button" className="ls-btn nav-host" onClick={openHost} data-testid="nav-host">
               <span>Host a session</span>
               <span className="ls-nav-host-arrow" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="12" height="12">
@@ -288,7 +368,7 @@ export default function SessionJoin({ onJoin }) {
               Spin up a session, invite the room, and move from messy talk to shared understanding.
             </p>
             <div className="ls-cta-row">
-              <button type="button" className="ls-btn host-pill lg" onClick={() => switchMode('create')} data-testid="hero-host">
+              <button type="button" className="ls-btn host-pill lg" onClick={openHost} data-testid="hero-host">
                 <span>Host a Session</span>
                 <HostChevron />
               </button>
@@ -296,6 +376,9 @@ export default function SessionJoin({ onJoin }) {
                 Join with a code
               </button>
             </div>
+            <p className="ls-hero-pricing" data-testid="hero-pricing-line">
+              <a href="/pricing">{t('home.pricingLine')}</a>
+            </p>
           </div>
           <div className="ls-hero-visual" aria-hidden="true">
             <img
@@ -384,9 +467,9 @@ export default function SessionJoin({ onJoin }) {
         <div className="ls-final-scrim" aria-hidden="true" />
         <div className="ls-final-inner">
           <h2 className="ls-h2">Ready to think better together?</h2>
-          <p className="ls-lead">Host a session in seconds — no sign-up, no setup.</p>
+          <p className="ls-lead">Host a session with a plan. Anyone with the code can join.</p>
           <div className="ls-cta-row center">
-            <button type="button" className="ls-btn host-pill lg" onClick={() => switchMode('create')} data-testid="final-host">
+            <button type="button" className="ls-btn host-pill lg" onClick={openHost} data-testid="final-host">
               <span>Host a session</span>
               <HostChevron />
             </button>
@@ -412,35 +495,36 @@ export default function SessionJoin({ onJoin }) {
           <a className="ls-footer-link" href="#in-action" onClick={(e) => scrollToSection(e, 'in-action')}>In action</a>
           <a className="ls-footer-link" href="#features" onClick={(e) => scrollToSection(e, 'features')}>Why Murmi</a>
           <a className="ls-footer-link" href="#together" onClick={(e) => scrollToSection(e, 'together')}>Use cases</a>
+          <a className="ls-footer-link" href="/pricing">{t('nav.pricing')}</a>
           <a className="ls-footer-link" href="/about">About</a>
           <a className="ls-footer-link" href="/privacy-policy">Privacy Policy</a>
           <a className="ls-footer-link" href="/terms-and-conditions">Terms of Service</a>
         </nav>
       </footer>
 
-      {mode && (
-        <div className="modal-backdrop" onClick={closeModal} data-testid="auth-modal">
+      {(mode === 'join' || mode === 'host') && (
+        // No backdrop-click close: a stray click would discard what the user typed.
+        // The close button still closes it.
+        <div className="modal-backdrop" data-testid="auth-modal">
           <div
-            className={`modal auth-modal${mode === 'create' ? ' host' : ' join'}`}
+            className={`modal auth-modal gate ${mode === 'host' ? 'host' : 'join'}`}
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-labelledby="auth-modal-title"
           >
-            <button type="button" className="auth-modal-close" onClick={closeModal} aria-label="Close" data-testid="modal-close">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            </button>
+            <div className="gate-aurora" aria-hidden="true" />
+            <span className="gate-handle" aria-hidden="true" />
 
-            <div className="auth-modal-toolbar">
-              <div className="auth-modal-tabs" role="tablist" aria-label="Session mode">
+            <div className="gate-top">
+              <div className="gate-switch" role="tablist" aria-label="Session mode">
+                <span className="gate-thumb" aria-hidden="true" />
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={mode === 'create'}
-                  className={`auth-modal-tab${mode === 'create' ? ' active' : ''}`}
-                  onClick={() => switchMode('create')}
+                  aria-selected={mode === 'host'}
+                  className={`auth-modal-tab${mode === 'host' ? ' active' : ''}`}
+                  onClick={openHost}
                   data-testid="auth-tab-host"
                 >
                   Host
@@ -456,31 +540,53 @@ export default function SessionJoin({ onJoin }) {
                   Join
                 </button>
               </div>
+              <button type="button" className="auth-modal-close" onClick={closeModal} aria-label="Close" data-testid="modal-close">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </button>
             </div>
 
             <div className="auth-modal-body">
-              <div className="auth-modal-header">
-                <span className="auth-modal-icon" aria-hidden="true">{mode === 'create' ? '🎙️' : '🔗'}</span>
-                <div className="auth-modal-copy">
-                  <h2 id="auth-modal-title" className="auth-modal-title">
-                    {mode === 'create' ? 'Host a session' : 'Join a session'}
-                  </h2>
+              <header className="gate-head">
+                <h2 id="auth-modal-title" className="auth-modal-title">
+                  {mode === 'join'
+                    ? 'Join a session'
+                    : view === 'verify' ? t('auth.checkEmailTitle') : 'Host a session'}
+                </h2>
+                {view !== 'verify' && (
                   <p className="auth-modal-lead">
-                    {mode === 'create'
-                      ? 'Set up a session, share the code, and invite the group to participate.'
-                      : 'Enter the 6-character code from your host to jump in.'}
+                    {mode === 'join' && 'Enter the 6-character code from your host to jump in.'}
+                    {mode === 'host' && view === 'auth' && t('host.authLead')}
+                    {mode === 'host' && (view === 'create' || view === 'loading') && t('host.createLead')}
                   </p>
-                </div>
-              </div>
+                )}
+              </header>
 
-            {mode === 'create' && (
+            {mode === 'host' && view === 'loading' && (
+              <p className="ls-host-loading" role="status" data-testid="host-loading">{t('host.checking')}</p>
+            )}
+
+            {mode === 'host' && view === 'auth' && (
+              <AuthForm initialMode={authInitial} onAuthenticated={setAccount} />
+            )}
+
+            {mode === 'host' && view === 'verify' && (
+              <CheckEmail
+                account={account}
+                onVerified={setAccount}
+                onSignedOut={() => setAccount({ authenticated: false, billingMode: 'on' })}
+              />
+            )}
+
+            {mode === 'host' && view === 'create' && (
               <form
                 className="auth-form"
                 data-testid="create-form"
                 noValidate
                 onSubmit={(e) => {
                   e.preventDefault()
-                  handleCreate()
+                  handleCreate(showLowTime)
                 }}
               >
                 <div className="auth-form-fields">
@@ -540,10 +646,58 @@ export default function SessionJoin({ onJoin }) {
                   <span className="field-hint">Locked once recording starts.</span>
                 </div>
 
+                {passes.length > 0 && (
+                  <fieldset className="field create-source" data-testid="create-source">
+                    <legend className="field-label">{t('billing.create.source')}</legend>
+                    <label>
+                      <input type="radio" name="source" checked={source === 'plan'} onChange={() => setSource('plan')} />
+                      {t('billing.create.sourcePlan', { left: formatTimeLeft(account.minutesLeft, t) })}
+                    </label>
+                    {passes.map((p) => (
+                      <label key={p.id}>
+                        <input type="radio" name="source" checked={source === p.id} onChange={() => setSource(p.id)} />
+                        {t('billing.create.sourcePass', {
+                          left: formatTimeLeft(p.minutesLeft, t),
+                          date: formatDate(p.expiresAt, 'en'),
+                        })}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+                {showLowTime && (
+                  <PreStartWarning
+                    minutesLeft={sourceMinutes}
+                    aiAvailable={sourceMinutes > 0}
+                    busy={loading}
+                    onContinue={() => {
+                      setLowTimeAck(true)
+                      handleCreate(true)
+                    }}
+                    onUpgrade={() => setUpgradeOpen(true)}
+                  />
+                )}
+                {createdWarning && (
+                  <PreStartWarning
+                    minutesLeft={createdWarning.minutes}
+                    aiAvailable={createdWarning.aiAvailable}
+                    onContinue={() => onJoin(createdWarning.payload)}
+                    onUpgrade={() => {
+                      // Checkout returns to "/" and the saved session reopens this room.
+                      saveSession(createdWarning.payload)
+                      setUpgradeOpen(true)
+                    }}
+                  />
+                )}
+                {account?.authenticated && (
+                  <p className="authf-hint" data-testid="host-signed-in">
+                    {t('host.signedInAs', { email: account.email })}{' '}
+                    <a href="/dashboard">{t('host.dashboard')}</a>
+                  </p>
+                )}
                 {errors.form && <p className="auth-form-error" data-testid="form-error">{errors.form}</p>}
                 </div>
                 <div className="auth-form-footer">
-                  <button type="submit" className="btn primary auth-submit" disabled={loading} data-testid="create-submit">
+                  <button type="submit" className="btn primary auth-submit" disabled={loading || Boolean(createdWarning)} data-testid="create-submit">
                     {loading ? 'Creating…' : 'Create session'}
                   </button>
                 </div>
@@ -607,6 +761,18 @@ export default function SessionJoin({ onJoin }) {
             </div>
           </div>
         </div>
+      )}
+      {upgradeOpen && billingOn && (
+        <UpgradeDialog
+          reason="low"
+          currentPlanId={account.planId}
+          returnTo="/"
+          onClose={() => {
+            setUpgradeOpen(false)
+            // Not upgrading after all: the new room is opened with "Continue anyway" instead.
+            if (createdWarning) clearSession()
+          }}
+        />
       )}
     </div>
   )
